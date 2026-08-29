@@ -5,7 +5,7 @@ import { useUI } from './store/useUI.js'
 import { bindUI } from './components/ui.jsx'
 import { ACCENTS } from './lib/format.js'
 import { setLang, useLang } from './lib/i18n.js'
-import { setNav } from './lib/nav.js'
+import { nav, setNav } from './lib/nav.js'
 import { useWakeLock } from './lib/wakelock.js'
 import { startFlow } from './sheets.jsx'
 import { MOBILE } from './lib/mobile.js'
@@ -76,6 +76,30 @@ function Shell() {
       if (handle && typeof handle.remove === 'function') handle.remove()
     }
   }, [boot])
+
+  // Android hardware back. Without a listener Capacitor falls back to the WebView's own
+  // history, which has nothing to do with a tab bar that navigates by absolute route — so
+  // back landed on Home from everywhere, including from on top of an open sheet.
+  useEffect(() => {
+    if (!MOBILE) return
+    let handle = null
+    import('@capacitor/app').then(({ App: CapApp }) => {
+      CapApp.addListener('backButton', () => {
+        // A sheet is the topmost thing on screen, so it takes the gesture first — the top one
+        // only, since sheets stack. A `locked` sheet still swallows back rather than letting it
+        // navigate away: it refuses the backdrop and the swipe for the same reason.
+        if (useUI.getState().sheets.length) { useUI.getState().closeTop(); return }
+        // Every tab navigates by absolute route, so there is no meaningful previous screen to
+        // pop. Back means "up to Home", and from Home it means "leave", as Android expects.
+        if (!window.location.hash.startsWith('#/home')) { nav('/home'); return }
+        CapApp.exitApp()
+      }).then(h => { handle = h })
+    }).catch(() => {})
+
+    return () => {
+      if (handle && typeof handle.remove === 'function') handle.remove()
+    }
+  }, [])
 
   const authed = user || isGuest
   if (!ready && !authed) return (

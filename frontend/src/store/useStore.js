@@ -5,7 +5,8 @@ import { registerCustom } from '../lib/exercises.js'
 import { DEMO, DEMO_SEEDED } from '../lib/demo.js'
 import { MOBILE, nativeLoad, nativeSave, syncReminder } from '../lib/mobile.js'
 import { supabase, supabaseConfigured, getSession, supabaseSignOut } from '../lib/supabase.js'
-import { syncWithSupabase, scheduleSync, queueStateChanges } from '../lib/sync.js'
+import { syncWithSupabase, scheduleSync } from '../lib/sync.js'
+import { setDirty } from '../lib/db.js'
 
 const KEY = 'gym_state_v1'
 export const DEF = {
@@ -30,7 +31,6 @@ const hasData = st => !!((st.workouts || []).length || (st.routines || []).lengt
 export const useStore = create((set, get) => {
   let pushTm = null
   let saveTm = null
-  let prevS = clone(DEF)
 
   // Mobile build: mirror the state into a file in the app's data directory (survives WebView
   // storage eviction) and keep the native reminder schedule in step with the weekly plan.
@@ -44,10 +44,11 @@ export const useStore = create((set, get) => {
     registerCustom(S.customEx)
     localStorage.setItem(KEY, JSON.stringify(S))
     
-    // Queue state changes for SQLite sync
-    if (MOBILE && push) {
-      queueStateChanges(prevS, S).catch(() => {})
-      prevS = clone(S)
+    // Both platforms now: sync.js decides whether to push from this flag instead of assuming
+    // the web is always dirty, which is how an untouched browser tab came to overwrite the
+    // account. `push === false` is a state that just arrived from the server -- not an edit.
+    if (push) {
+      setDirty(true).catch(() => {})
     }
     
     set({ S })
@@ -84,7 +85,7 @@ export const useStore = create((set, get) => {
   }
 
   return {
-    S: (() => { const s = loadState(); registerCustom(s.customEx); prevS = clone(s); return s })(),
+    S: (() => { const s = loadState(); registerCustom(s.customEx); return s })(),
     user: (() => { try { return JSON.parse(localStorage.getItem('gym_user')) || null } catch { return null } })(),
     ready: false,
 

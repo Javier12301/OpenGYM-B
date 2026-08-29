@@ -39,7 +39,7 @@ OpenGYM opera bajo una arquitectura **Serverless y Offline-First**, eliminando s
 ```
 
 - **Base de Datos & Auth:** Supabase Free Tier (PostgreSQL 15 + Row Level Security + Google OAuth con flujo PKCE).
-- **Aplicación Móvil (Android APK):** Capacitor 7 con SQLite local (`@capacitor-community/sqlite` v7.0.3) y un motor liviano de sincronización delta (`sync_queue`). Funciona **100% sin conexión**. La sincronización a la nube es opcional y se activa iniciando sesión con Google.
+- **Aplicación Móvil (Android APK):** Capacitor 7 con SQLite local (`@capacitor-community/sqlite` v7.0.3) para los metadatos de sincronización (`sync_meta`). Funciona **100% sin conexión**. La sincronización a la nube es opcional y se activa iniciando sesión con Google.
 - **Panel Web de Administración:** SPA en React alojada en Vercel con reglas de rewrite para rutas cliente.
 - **Multimedia:** jsDelivr CDN para cargar los ~140 MB de imágenes y GIFs animados de ejercicios sin costo de almacenamiento ni transferencia.
 
@@ -55,8 +55,8 @@ OpenGYM opera bajo una arquitectura **Serverless y Offline-First**, eliminando s
   - Triggers automáticos: `set_updated_at()` para timestamps automáticos y `handle_new_user()` para autogenerar perfil y configuración al crear un usuario en Auth.
   - Funciones auxiliares: `epoch_ms_to_ts(bigint)` para conversiones de tiempo e `is_admin()` para validación de permisos.
 - [`supabase/functions/_shared/cors.ts`](../supabase/functions/_shared/cors.ts): Configuración de CORS compartida para Deno Edge Functions.
-- [`supabase/functions/sync-pull/index.ts`](../supabase/functions/sync-pull/index.ts): Función Edge que recibe `lastPulledAt` y devuelve los registros creados, modificados o eliminados (soft-deletes) desde esa fecha.
-- [`supabase/functions/sync-push/index.ts`](../supabase/functions/sync-push/index.ts): Función Edge que procesa los cambios locales de la app y los guarda de forma atómica en PostgreSQL.
+- [`supabase/functions/sync-pull/index.ts`](../supabase/functions/sync-pull/index.ts): Función Edge que recibe `lastPulledAt` y devuelve el snapshot del estado (`user_state.state_json`) si es más nuevo que esa fecha, o `null` si no hubo cambios.
+- [`supabase/functions/sync-push/index.ts`](../supabase/functions/sync-push/index.ts): Función Edge que guarda las tablas normalizadas y el snapshot del estado. Usa la clave anónima más el JWT del usuario, así que **RLS de PostgreSQL garantiza la pertenencia de cada fila**. No es atómica: son upserts independientes, y si alguno falla la función devuelve 500 y el cliente no marca nada como sincronizado.
 
 ### B. Capa de Datos Local y Sincronización (`frontend/src/lib/`)
 - [`frontend/src/lib/supabase.js`](../frontend/src/lib/supabase.js):
@@ -66,10 +66,10 @@ OpenGYM opera bajo una arquitectura **Serverless y Offline-First**, eliminando s
   - Función `exchangeCodeForSession(url)` para procesar el retorno del deep link OAuth.
 - [`frontend/src/lib/db.js`](../frontend/src/lib/db.js):
   - Conexión a SQLite nativo en el APK (`@capacitor-community/sqlite`).
-  - Gestión de las tablas `sync_queue` (cola de cambios pendientes con restricción UNIQUE por entidad e ID) y `sync_meta` (metadatos como `last_pulled_at`).
-  - Funciones `queueUpsert()`, `queueDelete()`, `getPendingChanges()`, `markSynced()` y `setLastPulledAt()`.
+  - Gestión de la tabla `sync_meta` (`last_pulled_at` y un flag `dirty`).
+  - Funciones `getLastPulledAt()`, `setLastPulledAt()`, `setDirty()` e `isDirty()`.
 - [`frontend/src/lib/sync.js`](../frontend/src/lib/sync.js):
-  - Motor de sincronización delta: descompone el estado `S` en entidades relacionales (`buildPushPayload`), fusiona datos remotos bajo la estrategia **Last-Write-Wins** (`mergePullIntoS`), detecta cambios locales (`queueStateChanges`) y ejecuta la sincronización con debounce de 500ms (`scheduleSync`).
+  - Motor de sincronización por snapshot: descompone el estado `S` en entidades relacionales para el panel administrativo (`buildPushPayload`), arma el cuerpo del push con el snapshot completo (`buildPushBody`), adopta el snapshot remoto preservando la sesión local en curso (`mergePullIntoS`) y ejecuta la sincronización con debounce de 500 ms y guarda de concurrencia (`scheduleSync`).
 
 ### C. Componentes e Interfaz de Usuario (`frontend/src/`)
 - [`frontend/src/components/SupabaseBanner.jsx`](../frontend/src/components/SupabaseBanner.jsx):
@@ -231,16 +231,30 @@ supabase functions deploy sync-push --project-ref <TU-PROJECT-ID>
 
 ## 4. Estrategia de Sincronización y Persistencia Offline
 
-1. **Persistencia Local Inmune a Desconexión:**
-   - En el APK Android, todos los entrenamientos, marcas y rutinas se guardan en el almacenamiento privado del dispositivo (`opengym-state.json`).
-   - Los cambios pendientes de sincronizar se encolan en la base de datos local SQLite (`sync_queue`).
-2. **Sincronización Transaccional:**
-   - Al detectar conexión a internet o pulsar "Sincronizar ahora" en Ajustes, la app envía los cambios agrupados a `sync-push`.
-   - Luego ejecuta `sync-pull` para descargar modificaciones hechas desde otros dispositivos.
-3. **Resolución de Conflictos:**
-   - Se utiliza **Last-Write-Wins (LWW)** comparando marcas de tiempo (`updated_at` / `start`).
-   - Las rutinas y configuraciones actualizadas más recientemente sobrescriben las versiones previas.
-   - Las sesiones de entrenamiento activas (`S.active`) son estrictamente locales del dispositivo y **nunca** se envían a la nube para no saturar el ancho de banda.
+1. **Persistencia local inmune a desconexión:**
+   - En el APK, todos los entrenamientos, marcas y rutinas se guardan en el almacenamiento
+     privado del dispositivo (`opengym-state.json`). La app funciona completa sin internet.
+   - SQLite (`sync_meta`) guarda solo dos cosas: la fecha del último pull y un flag `dirty`.
+
+2. **Sincronización por snapshot:**
+   - Al reconectar o al pulsar "Sincronizar ahora" en Ajustes, la app envía a `sync-push`
+     las entidades normalizadas —que son las que lee el panel administrativo— **más** un
+     snapshot completo del estado, que se guarda en `user_state.state_json`.
+   - Luego ejecuta `sync-pull`, que devuelve ese snapshot si el servidor es más nuevo.
+   - **No es transaccional.** Son upserts independientes. Si alguno falla, la función
+     responde 500 y el cliente no marca nada como sincronizado: el cambio se reintenta
+     en el ciclo siguiente en lugar de perderse.
+
+3. **Resolución de conflictos — Last-Write-Wins sobre el estado completo:**
+   - Se compara `client_updated_at` contra `user_state.updated_at`. El más nuevo gana
+     **el estado entero**, no campo por campo.
+   - Si el servidor es más nuevo, el push responde `409` y el cliente baja el estado del
+     servidor en lugar de pisarlo.
+   - **Límite conocido y deliberado:** el último dispositivo que sincroniza gana todo. Es
+     la elección correcta para una cuenta personal con uno o dos dispositivos; **no** sirve
+     para edición concurrente en paralelo desde varios dispositivos a la vez.
+   - Las sesiones de entrenamiento en curso (`S.active`) son estrictamente locales y
+     **nunca** se envían ni se sobrescriben.
 
 ---
 

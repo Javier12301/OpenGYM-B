@@ -20,6 +20,7 @@
 
 import { EXDB, EXIDX } from './exercises.js'
 import { uid } from './format.js'
+import { esToEn, guessBodyPart } from './import-es.js'
 
 /* ----------------------------------------------------------------- CSV ---- */
 
@@ -117,15 +118,18 @@ const SYN = [
   [/\bcables?\b/g, 'cable'], [/\bseated\b/g, 'seated'], [/\bassisted\b/g, 'assisted'],
 ]
 // Words that say nothing about which exercise this is, so they shouldn't stop a match.
-const FILLER = new Set(['the', 'a', 'with', 'and', 'v', 'variation', 'version', 'pulley', 'weighted'])
+const FILLER = new Set(['the', 'a', 'with', 'and', 'v', 'variation', 'version', 'pulley', 'weighted',
+  'de', 'del', 'la', 'el', 'los', 'las', 'un', 'una', 'con', 'al', 'y', 'en', 'por'])
 
 function wordsOf(name) {
   // Parentheses are unwrapped rather than dropped: "Bench Press (Barbell)" carries its
   // equipment in there, and the dataset writes that as "barbell bench press".
   let k = String(name || '').toLowerCase()
     .replace(/[()[\]]/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
+  // Fold accents before anything else: the a-z filter below turned "jalón" into "jal n" and
+  // "tríceps" into "tr ceps", so no accented word could ever match or be translated.
+  k = esToEn(k)
+  k = k.replace(/[^a-z0-9]+/g, ' ').trim()
   SYN.forEach(([re, to]) => { k = k.replace(re, to) })
   return k.split(' ').filter(w => w && !FILLER.has(w))
 }
@@ -173,6 +177,18 @@ const ALIAS_EX = {
   'tricep pushdown': '0241', 'triceps pushdown': '0241', pushdown: '0241',
   skullcrusher: '0060', 'skull crusher': '0060', 'lying triceps extension': '0061',
   lunge: '0054', lunges: '0054', 'cable crossover': '1269', 'cable cross over': '1269',
+  // Reached through the Spanish vocabulary in import-es.js. Each of these translates to a
+  // phrase the dataset spells differently or splits across a dozen near-identical entries,
+  // so word matching finds either nothing or a tie and correctly refuses to guess.
+  'cable triceps extension': '0241',      // "Extension de Triceps (Cable)" is the pushdown
+  'cable one arm triceps extension': '0231',
+  crunch: '0274', crunches: '0274',
+  'cable triceps': '0241',                // "Triceps con Polea"
+  'rope triceps pulldown': '0200',        // "Jalon de triceps con cuerda" -- the rope one
+  'cable pushdown rope': '0200',
+  'barbell shoulder press': '0091',
+  'cable close grip lat pulldown': '2330',
+  'iso lateral lever chest press': '0577',
 }
 
 let ALIAS_IDX = null
@@ -244,7 +260,10 @@ const effortNum = (raw, zeroMeansRated) => {
 }
 const LB_TO_KG = 0.45359237
 const p2 = n => String(n).padStart(2, '0')
-const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+  // Hevy writes month names in the phone's language, so a Spanish export says "28 ago 2026".
+  // None of these collide with the English keys above.
+  ene: 1, abr: 4, ago: 8, set: 9, dic: 12 }
 
 /** "2020-12-30 18:51:52" · "2024-03-07" · "22 Dec 2025, 08:00" · "07/03/2024" -> { d, t } */
 export function parseWhen(s) {
@@ -304,7 +323,7 @@ export function parseWorkoutCSV(text, { unit = 'kg' } = {}) {
   const byDate = new Map()
   const created = new Map()
   const unmatched = new Set()
-  let sets = 0, skipped = 0, matched = 0, warmups = 0, rpeSets = 0, rirSets = 0
+  let sets = 0, skipped = 0, matched = 0, warmups = 0, rpeSets = 0, rirSets = 0, badDates = 0
   let sawLb = false, sawKg = false
 
   const cell = (r, f) => (map[f] === undefined ? '' : String(r[map[f]] ?? '').trim())
@@ -313,6 +332,9 @@ export function parseWorkoutCSV(text, { unit = 'kg' } = {}) {
     const r = rows[i]
     const name = cell(r, 'exercise')
     const when = parseWhen(cell(r, dateCol))
+    // A date this parser can't read skips the row silently, and a whole file of them used to
+    // surface as a bare "nothing to import". Counting them lets the caller say what went wrong.
+    if (name && !when) badDates++
     if (!name || !when) { skipped++; continue }
 
     // explicit kg/lb columns beat a generic column plus a unit column
@@ -345,7 +367,8 @@ export function parseWorkoutCSV(text, { unit = 'kg' } = {}) {
       if (!c) {
         c = {
           id: 'im' + uid(), n: name.toLowerCase(), custom: true, eq: 'custom', tg: '', desc: '',
-          bp: CATEGORY_BP[cell(r, 'category').toLowerCase()] || (km || (mins && !reps) ? 'cardio' : 'upper legs'),
+          bp: CATEGORY_BP[cell(r, 'category').toLowerCase()]
+            || (km || (mins && !reps) ? 'cardio' : guessBodyPart(esToEn(name.toLowerCase()))),
         }
         created.set(key, c)
         unmatched.add(name)
@@ -426,7 +449,7 @@ export function parseWorkoutCSV(text, { unit = 'kg' } = {}) {
     matched: new Set([...resolved.values()].filter(Boolean)).size,
     matchedSets: matched,
     created: created.size, unmatchedNames: [...unmatched].sort(),
-    sets, skipped, warmups, fileUnit, mixedUnits, converted, rpeSets, rirSets,
+    sets, skipped, badDates, warmups, fileUnit, mixedUnits, converted, rpeSets, rirSets,
     from: dates[0] || null, to: dates[dates.length - 1] || null,
   }
 }

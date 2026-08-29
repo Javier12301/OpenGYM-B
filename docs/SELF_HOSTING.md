@@ -3,6 +3,13 @@
 openGym is two small containers (a web server and an API) plus a folder of your data.
 This guide takes you from "just cloned it" to "using it from my phone over the internet".
 
+> **This is one of two deployment modes.** Self-hosting runs the Express API with
+> passkey (WebAuthn) login and a `data/db.json` store. The alternative is the $0
+> serverless mode on Supabase, with Google OAuth and cross-device sync — see
+> [SERVERLESS_GUIDE.md](SERVERLESS_GUIDE.md). The app picks the mode at runtime:
+> setting `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` selects serverless,
+> leaving them unset selects this one.
+
 ## 1. Run it locally (5 minutes)
 
 Requirements: [Docker](https://docs.docker.com/get-docker/) with the Compose plugin.

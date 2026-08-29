@@ -1,5 +1,108 @@
 # Changelog
 
+## v1.3.0 — 2026-08-29
+
+The rest timer between sets now works when you are not looking at it. It used to run entirely
+in a `setInterval` inside the WebView, and Android freezes that WebView the moment you switch to
+another app — so the countdown notification kept ticking (the system draws it), but the "rest is
+over" beep and buzz never arrived in the one situation they were written for: the phone in a
+pocket, or a message being answered between sets.
+
+### The rest countdown is native
+
+- **Haptic cues at 30s and 10s remaining, and a vibration plus sound at zero**, all fired by
+  exact alarms rather than by JavaScript. They arrive whether the app is frozen, killed, or the
+  phone is dozing.
+- **Vibration is declared as an alarm.** Emitted without an explicit usage, the platform files
+  the effect under `USAGE_UNKNOWN`, which rides the touch-feedback intensity slider and is
+  suppressed outright by some manufacturer profiles: the alarm fired and the phone stayed still.
+  The cue pattern is also a double tap rather than a single 120 ms pulse, which through a pocket
+  was indistinguishable from nothing.
+- **The notification carries −15s, +15s and Skip**, so a rest can be adjusted or ended without
+  reopening the app.
+- **The app adopts what the notification did.** Tapping +15s while the WebView is frozen changed
+  a deadline the store knew nothing about; on resume it reads the native deadline and takes it
+  when the two disagree by more than clock jitter.
+- **The finish alert sounds through a notification channel**, not a raw media player, so it
+  respects Do Not Disturb, the notification volume and whatever is plugged in.
+- No foreground service is involved. The countdown is rendered by the system from its end time
+  and the alerts are exact alarms, so a persistent service would add a `specialUse` type and a
+  Play Console justification for no gain in reliability.
+
+### Live Update on Android 16
+
+- **The countdown is promoted** to the top of the notification shade and to a chip beside the
+  status-bar clock, so the remaining time is readable without pulling the shade down.
+- Requires `compileSdk 36`, AGP 8.9.1 and `androidx.core:core:1.17.0`; `targetSdk` stays at 35.
+- The notification no longer sets `colorized` or `silent`. Both disqualified it from promotion —
+  the second because `NotificationCompat` implements silence by placing the notification in a
+  group, and a group child cannot be promoted. The channel already has no sound and no vibration.
+- The next exercise no longer shares the header row with the countdown, where it squeezed the
+  one number the notification exists for down to a sliver. It appears on the finish alert instead.
+
+### Floating bubble
+
+- **A draggable pill with a countdown ring and −15s / +15s** appears over other apps when you
+  leave openGym mid-rest, and closes when you come back or the rest ends. It snaps to the nearest
+  edge when released.
+- Opt-in from **Settings → During a workout → Floating rest bubble**, which asks for Android's
+  "display over other apps" permission. That permission is the entire setting — nothing is stored
+  alongside it, so there is no second source of truth to drift. Turning the bubble off means
+  revoking it.
+
+## v1.2.5 — 2026-08-26
+
+Cloud sync now actually syncs. The serverless migration shipped a client and two Edge
+Functions written against two different JSON shapes, so every push and every pull was a
+silent no-op: the app reported success and wrote nothing. Signing in with Google on the
+web never completed either. Both are fixed, along with a hole that let one account
+overwrite another's rows.
+
+### Sync works, and is simpler than it was
+
+- **Push and pull now speak the same contract.** The client sent `{ changes: {...} }`
+  while the functions read flat per-entity keys, so every branch on the server was
+  skipped and the response was still `{ok: true}`. The pull side had the mirror problem
+  plus three layers of shape mismatch. Nothing that was recorded on a phone ever reached
+  Postgres.
+- **Snapshot sync replaces the delta queue.** The push sends the normalized tables — which
+  is what the admin panel reads — plus a full state snapshot in `user_state.state_json`;
+  the pull reads that snapshot back. Conflicts resolve by last-write-wins over the whole
+  state, and the in-progress workout stays strictly on the device. The known limit is
+  stated plainly: the last device to sync wins everything, which suits a personal account
+  on one or two devices and is not built for parallel editing.
+- **A partial failure is now a failure.** The push used to return HTTP 207 on partial
+  writes; because 207 is a 2xx, the client treated it as success and dropped the pending
+  rows. It now returns 500 and the client retries instead of losing the change.
+- **The offline queue is gone**, and with it an invalid `WHERE id IN ()` statement that
+  aborted every mobile sync cycle that had anything pending. SQLite keeps only the last
+  pull timestamp and a dirty flag.
+
+### Security
+
+- **One account could overwrite another's data.** The push function ran with a
+  `service_role` key, which bypasses row-level security, and upserted rows whose `id` came
+  straight from the request body with no ownership check — a payload carrying someone
+  else's row id would overwrite that row and reassign it. It now runs with the caller's
+  own token, so Postgres enforces ownership on every write.
+- Error responses no longer echo raw Postgres messages back to the client; the detail
+  stays in the server logs.
+- `data/secret`, `data/vapid.json` and `data/db.json` are no longer tracked in git. They
+  held a real session-signing key, a VAPID private key and a real account record, and are
+  regenerated on first boot.
+
+### Sign-in and builds
+
+- **Google sign-in works on the web.** The OAuth redirect pointed at a URL fragment, so
+  the `?code=` came back as part of the fragment and was never readable as a query
+  parameter — the exchange silently never ran and users landed back on the login screen.
+- **`npm run build:mobile` runs on Windows.** It used POSIX inline environment syntax;
+  the variables moved to `frontend/.env.mobile`, loaded natively by Vite. As a result
+  `cap sync` now runs, which registers the three native plugins the Android project was
+  missing — the ones behind the OAuth deep link, the in-app browser and local storage.
+- The `docker compose` build-from-source path referenced a Dockerfile that does not exist.
+
+
 ## v1.2.4 — 2026-08-01
 
 The effort ratings you have been recording since v1.2.3 now answer questions, and bodyweight

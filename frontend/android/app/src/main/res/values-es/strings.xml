@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="rest_skip">Saltar</string>
+    <string name="rest_over">Descanso terminado — ¡a la siguiente serie!</string>
+    <string name="chan_rest">Cronómetro de descanso</string>
+    <string name="chan_rest_desc">Cuenta atrás del descanso mientras entrenas</string>
+    <string name="chan_rest_done">Descanso terminado</string>
+    <string name="chan_rest_done_desc">Sonido y vibración al acabar un descanso</string>
+</resources>

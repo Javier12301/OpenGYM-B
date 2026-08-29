@@ -12,6 +12,13 @@ export const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
+/** "2026-08" -> "agosto de 2026". Intl already knows every month name in every language the
+ *  app ships, so this needs no translation keys — and t('May') could not provide them anyway:
+ *  the short and long forms collide on the same English string, so a Spanish "May 2026" came
+ *  back untranslated while every other month worked. */
+export const fmtMonth = ym =>
+  new Date(ym + '-01T12:00:00').toLocaleDateString(dateLocale(), { month: 'long', year: 'numeric' })
+
 export function fmtDate(iso, long) {
   const d = new Date(iso + 'T12:00:00')
   return d.toLocaleDateString(dateLocale(), long ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' })

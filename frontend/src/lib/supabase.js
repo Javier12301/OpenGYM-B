@@ -67,7 +67,7 @@ export async function signInWithGoogle() {
 
   const redirectTo = MOBILE
     ? 'opengym://auth/callback'
-    : `${window.location.origin}/#/auth/callback`
+    : window.location.origin + '/'
 
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',

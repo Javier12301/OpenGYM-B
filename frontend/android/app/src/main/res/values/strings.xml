@@ -4,4 +4,16 @@
     <string name="title_activity_main">openGym</string>
     <string name="package_name">ch.duartesantos.opengym</string>
     <string name="custom_url_scheme">ch.duartesantos.opengym</string>
+
+    <!-- Rest timer. These are drawn by Android itself (notification buttons, channel names in
+         system settings), so they cannot come from the web layer's i18n and are translated
+         through res/values-<lang>/ instead. -->
+    <string name="rest_minus_15">−15s</string>
+    <string name="rest_plus_15">+15s</string>
+    <string name="rest_skip">Skip</string>
+    <string name="rest_over">Rest over — next set!</string>
+    <string name="chan_rest">Rest timer</string>
+    <string name="chan_rest_desc">Ongoing rest countdown while training</string>
+    <string name="chan_rest_done">Rest finished</string>
+    <string name="chan_rest_done_desc">Sound and vibration when a rest period ends</string>
 </resources>

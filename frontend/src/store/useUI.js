@@ -3,6 +3,8 @@ import { uid } from '../lib/format.js'
 import { beep, vibrate } from '../lib/sound.js'
 import { api } from '../lib/api.js'
 import { t } from '../lib/i18n.js'
+import { showRestTimer, hideRestTimer, getRestTimer, onRestTimerEvent } from '../lib/restTimer.js'
+import { onAppResume } from '../lib/mobile.js'
 import { useStore } from './useStore.js'
 
 // Fire-and-forget: lets the server push a "rest over" alert if this tab gets suspended
@@ -13,6 +15,7 @@ const cancelPushRestTimer = () => { if (useStore.getState().user) api('/api/push
 let toastTm = null
 let timerInt = null
 let timerTick = null
+let timerOff = []      // cleanups for the native listeners a running rest holds open
 let workInt = null
 let workTick = null
 let workDone = null
@@ -20,7 +23,8 @@ let workDone = null
 export const useUI = create((set, get) => ({
   sheets: [],          // { id, render:(close)=>JSX, kind:'sheet'|'center', locked }
   toastMsg: '',
-  timer: null,         // rest countdown between sets — { left, total, endsAt }
+  toastAction: null,   // { label, onClick } shown beside the message
+  timer: null,         // rest countdown between sets — { left, total, endsAt, label, nextLabel }
   work: null,          // work countdown DURING a timed set (issue #16) — { left, total, endsAt, label }
 
   openSheet(render, { kind = 'sheet', locked = false } = {}) {
@@ -31,18 +35,34 @@ export const useUI = create((set, get) => ({
   },
   closeSheet(id) { set(s => ({ sheets: s.sheets.filter(x => x.id !== id) })) },
   closeAll() { set({ sheets: [] }) },
-
-  toast(msg) {
-    set({ toastMsg: msg })
-    clearTimeout(toastTm)
-    toastTm = setTimeout(() => set({ toastMsg: '' }), 2200)
+  // Dismiss the topmost sheet, the way the backdrop and the swipe-down do — `sheets` is a real
+  // stack (a sheet can open another over it), and a `locked` one is refusing to close on
+  // purpose. Returns whether anything was dismissed, so a caller like the Android back button
+  // knows whether the gesture was consumed here or should fall through to navigation.
+  closeTop() {
+    const top = get().sheets[get().sheets.length - 1]
+    if (!top || top.locked) return false
+    get().closeSheet(top.id)
+    return true
   },
 
-  startRest(sec) {
+  // `action` is an optional { label, onClick } — an escape hatch for things the app now does
+  // on its own. Announcing the decision with one tap to revise it beats stopping to ask.
+  toast(msg, action = null) {
+    set({ toastMsg: msg, toastAction: action })
+    clearTimeout(toastTm)
+    toastTm = setTimeout(() => set({ toastMsg: '', toastAction: null }), action ? 4200 : 2200)
+  },
+
+  // `label` and `nextLabel` are what the Android notification shows — the exercise you just
+  // finished and the one coming up. Both optional: without them it still reads "Rest".
+  startRest(sec, label, nextLabel) {
     get().stopRest()
     const endsAt = Date.now() + sec * 1000
-    set({ timer: { left: sec, total: sec, endsAt } })
+    const title = label || t('Rest')
+    set({ timer: { left: sec, total: sec, endsAt, label: title, nextLabel: nextLabel || '' } })
     pushRestTimer(sec)
+    showRestTimer(endsAt, title, nextLabel, useStore.getState().S.sound)
     timerTick = () => {
       const tm = get().timer
       if (!tm) return
@@ -58,7 +78,36 @@ export const useUI = create((set, get) => ({
     }
     timerInt = setInterval(timerTick, 1000)
     document.addEventListener('visibilitychange', timerTick)
+    // Coming back from another app, the native deadline outranks ours: the WebView was frozen,
+    // so a tap on the notification's ±15s never reached this store. `visibilitychange` covers
+    // the same moment on the web side and is harmless to run twice — syncRest() no-ops when
+    // the two already agree.
+    const onResume = () => { get().syncRest() }
+    document.addEventListener('visibilitychange', onResume)
+    timerOff.push(() => document.removeEventListener('visibilitychange', onResume))
+    timerOff.push(onAppResume(onResume))
+    timerOff.push(onRestTimerEvent({
+      onChanged: ev => { const at = Number(ev && ev.endsAt) || 0; if (at > 0) get().adoptRestDeadline(at) },
+      onSkipped: () => get().stopRest(),
+    }))
   },
+
+  // Adopt a deadline decided natively (notification buttons) instead of by this store.
+  adoptRestDeadline(endsAt) {
+    const tm = get().timer
+    // A sub-second gap is just clock jitter between the two sides, not a real edit.
+    if (!tm || Math.abs(endsAt - tm.endsAt) <= 1500) return
+    const left = Math.max(0, Math.round((endsAt - Date.now()) / 1000))
+    set({ timer: { ...tm, endsAt, left, total: Math.max(tm.total, left) } })
+    if (timerTick) timerTick()
+  },
+  async syncRest() {
+    if (!get().timer) return
+    const native = await getRestTimer()
+    if (!native) return          // no plugin, or nothing running natively — keep what we have
+    get().adoptRestDeadline(native.endsAt)
+  },
+
   addRest(sec) {
     const tm = get().timer
     if (!tm) return
@@ -66,13 +115,16 @@ export const useUI = create((set, get) => ({
     // taking off more than is left means "I'm ready now" — same as skipping, and it keeps a
     // negative duration out of both the progress bar and the server-side push schedule
     if (left <= 0) { get().stopRest(); return }
-    set({ timer: { ...tm, left, total: tm.total + sec, endsAt: tm.endsAt + sec * 1000 } })
+    const endsAt = tm.endsAt + sec * 1000
+    set({ timer: { ...tm, left, total: tm.total + sec, endsAt } })
     pushRestTimer(left)
+    showRestTimer(endsAt, tm.label, tm.nextLabel, useStore.getState().S.sound)
   },
   stopRest() {
     if (timerInt) clearInterval(timerInt); timerInt = null
     if (timerTick) document.removeEventListener('visibilitychange', timerTick); timerTick = null
-    if (get().timer) cancelPushRestTimer()
+    for (const off of timerOff.splice(0)) { try { off() } catch (e) { /* */ } }
+    if (get().timer) { cancelPushRestTimer(); hideRestTimer() }
     set({ timer: null })
   },
 

@@ -74,3 +74,8 @@ frontend/ios/App/build/
 frontend/ios/App/DerivedData/
 *.apk
 *.aab
+
+# Runtime data of the self-hosted Express mode (regenerated on first boot)
+data/secret
+data/vapid.json
+data/db.json

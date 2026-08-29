@@ -7,9 +7,10 @@ import { effortOf } from '../lib/history.js'
 import { api, webauthnOK, passkeyLogin, passkeyRegister, IS_ANDROID } from '../lib/api.js'
 import { pushSupported, enablePush, disablePush, sendTestPush } from '../lib/push.js'
 import { wakeLockSupported } from '../lib/wakelock.js'
+import { overlayGranted, requestOverlay } from '../lib/restTimer.js'
 import { t, LANGS, INSTR_LANGS } from '../lib/i18n.js'
 import { DEMO, REPO } from '../lib/demo.js'
-import { MOBILE, shareExport, syncReminder } from '../lib/mobile.js'
+import { MOBILE, shareExport, syncReminder, onAppResume } from '../lib/mobile.js'
 import { supabaseConfigured, signInWithGoogle } from '../lib/supabase.js'
 import { loadStarterPlan, confirmSheet, importFromApp } from '../sheets.jsx'
 import Icon from '../components/Icon.jsx'
@@ -139,6 +140,7 @@ export default function Settings() {
       <Row icon="bell" iconTint="var(--pink)" title={t('Sounds')}>
         <Switch checked={!!S.sound} onChange={v => update(s => { s.sound = v })} />
       </Row>
+      {MOBILE && <BubbleRow />}
       {/* Two names for the same judgement, so the column asks in the scale you already think in.
           The (i) sits before the control — you read it on the way to the choice, not after it. */}
       <Row icon="target" iconTint="var(--purple)" title={t('Effort per set')}>
@@ -249,6 +251,26 @@ function effortHelpSheet() {
 function NotificationsCard({ S, update, toast }) {
   if (MOBILE) return <MobileReminderCard S={S} update={update} toast={toast} />
   return <PushCard S={S} update={update} toast={toast} />
+}
+
+// The floating bubble during a rest. Its switch has no setting behind it: Android's "display
+// over other apps" permission is the whole state, and that screen reports no result, so the
+// answer is re-read whenever the app comes back to the foreground. Turning it off means
+// revoking it in system settings — offering an in-app "off" that leaves the permission granted
+// would be a second, lying source of truth.
+function BubbleRow() {
+  const [granted, setGranted] = useState(false)
+  useEffect(() => {
+    const read = () => { overlayGranted().then(setGranted) }
+    read()
+    return onAppResume(read)
+  }, [])
+  return (
+    <Row icon="timer" iconTint="var(--teal)" title={t('Floating rest bubble')}
+      subtitle={granted ? null : t('Needs permission to display over other apps.')}>
+      <Switch checked={granted} onChange={requestOverlay} />
+    </Row>
+  )
 }
 
 // Mobile build: the reminder is a native local notification scheduled on planned weekdays —

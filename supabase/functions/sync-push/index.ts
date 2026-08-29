@@ -155,13 +155,12 @@ serve(async (req: Request) => {
       })
     }
 
-    // Validate JWT with anon client.
-    const anonClient = createClient(
+    const supabase = createClient(
       Deno.env.get('SUPABASE_URL')!,
       Deno.env.get('SUPABASE_ANON_KEY')!,
       { global: { headers: { Authorization: authHeader } } }
     )
-    const { data: { user }, error: authError } = await anonClient.auth.getUser()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401,
@@ -169,12 +168,6 @@ serve(async (req: Request) => {
       })
     }
     const userId = user.id
-
-    // Service-role client bypasses RLS for writes (we validate userId ourselves).
-    const admin = createClient(
-      Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-    )
 
     // ── Parse body ─────────────────────────────────────────────
     const body = await req.json().catch(() => ({}))
@@ -188,9 +181,25 @@ serve(async (req: Request) => {
       exercise_weights = {} as Record<string, { w: number; d?: string }>,
       deleted         = {} as { workouts?: string[]; routines?: string[] },
       state_json      = null as unknown,
+      client_updated_at = 0 as number,
     } = body
 
     const errors: string[] = []
+    const written: Record<string, number> = {}
+
+    const { data: currentState, error: stateReadError } = await supabase
+      .from('user_state')
+      .select('updated_at')
+      .eq('user_id', userId)
+      .maybeSingle()
+    if (stateReadError) throw new Error(`user_state: ${stateReadError.message}`)
+    const serverUpdatedAt = currentState?.updated_at ? Date.parse(currentState.updated_at) : 0
+    if (serverUpdatedAt > client_updated_at) {
+      return new Response(
+        JSON.stringify({ ok: false, conflict: true, server_updated_at: serverUpdatedAt }),
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
 
     // ── 1. WORKOUTS ────────────────────────────────────────────
     if (workouts.length > 0) {
@@ -207,8 +216,9 @@ serve(async (req: Request) => {
         prs:          w.prs ?? [],
       }))
 
-      const { error: wErr } = await admin.from('workouts').upsert(workoutRows, { onConflict: 'id' })
+      const { error: wErr } = await supabase.from('workouts').upsert(workoutRows, { onConflict: 'id' })
       if (wErr) errors.push(`workouts: ${wErr.message}`)
+      else written.workouts = workoutRows.length
 
       // Entries + Sets
       const entryRows: Record<string, unknown>[] = []
@@ -255,12 +265,14 @@ serve(async (req: Request) => {
       }
 
       if (entryRows.length > 0) {
-        const { error: eErr } = await admin.from('workout_entries').upsert(entryRows, { onConflict: 'id' })
+        const { error: eErr } = await supabase.from('workout_entries').upsert(entryRows, { onConflict: 'id' })
         if (eErr) errors.push(`workout_entries: ${eErr.message}`)
+        else written.workout_entries = entryRows.length
       }
       if (setRows.length > 0) {
-        const { error: sErr } = await admin.from('workout_sets').upsert(setRows, { onConflict: 'id' })
+        const { error: sErr } = await supabase.from('workout_sets').upsert(setRows, { onConflict: 'id' })
         if (sErr) errors.push(`workout_sets: ${sErr.message}`)
+        else written.workout_sets = setRows.length
       }
     }
 
@@ -274,8 +286,9 @@ serve(async (req: Request) => {
         order_idx: idx,
       }))
 
-      const { error: rErr } = await admin.from('routines').upsert(routineRows, { onConflict: 'id' })
+      const { error: rErr } = await supabase.from('routines').upsert(routineRows, { onConflict: 'id' })
       if (rErr) errors.push(`routines: ${rErr.message}`)
+      else written.routines = routineRows.length
 
       const rxRows: Record<string, unknown>[] = []
       for (const r of routines) {
@@ -307,8 +320,9 @@ serve(async (req: Request) => {
       }
 
       if (rxRows.length > 0) {
-        const { error: rxErr } = await admin.from('routine_exercises').upsert(rxRows, { onConflict: 'id' })
+        const { error: rxErr } = await supabase.from('routine_exercises').upsert(rxRows, { onConflict: 'id' })
         if (rxErr) errors.push(`routine_exercises: ${rxErr.message}`)
+        else written.routine_exercises = rxRows.length
       }
     }
 
@@ -319,14 +333,15 @@ serve(async (req: Request) => {
           id:       await stableUuid(`bw:${userId}:${entry.d}`),
           user_id:  userId,
           log_date: toDate(entry.d),
-          weight:   entry.w,
+          weight:   entry.w ?? 0,
           logged_at: entry.t ? new Date(entry.t).toISOString() : new Date().toISOString(),
         }))
       )
-      const { error: bwErr } = await admin
+      const { error: bwErr } = await supabase
         .from('bodyweight_logs')
         .upsert(bwRows, { onConflict: 'id' })
       if (bwErr) errors.push(`bodyweight_logs: ${bwErr.message}`)
+      else written.bodyweight_logs = bwRows.length
     }
 
     // ── 4. CUSTOM EXERCISES ────────────────────────────────────
@@ -343,8 +358,9 @@ serve(async (req: Request) => {
         is_bodyweight: ex.bodyweight ?? false,
         is_per_side:   ex.side ?? false,
       }))
-      const { error: cxErr } = await admin.from('custom_exercises').upsert(cxRows, { onConflict: 'id' })
+      const { error: cxErr } = await supabase.from('custom_exercises').upsert(cxRows, { onConflict: 'id' })
       if (cxErr) errors.push(`custom_exercises: ${cxErr.message}`)
+      else written.custom_exercises = cxRows.length
     }
 
     // ── 5. EXERCISE WEIGHTS ────────────────────────────────────
@@ -356,10 +372,11 @@ serve(async (req: Request) => {
         weight:      (val as { w: number; d?: string }).w ?? 0,
         logged_date: toDate((val as { w: number; d?: string }).d ?? null),
       }))
-      const { error: ewErr } = await admin
+      const { error: ewErr } = await supabase
         .from('exercise_weights')
         .upsert(ewRows, { onConflict: 'user_id,exercise_id' })
       if (ewErr) errors.push(`exercise_weights: ${ewErr.message}`)
+      else written.exercise_weights = ewRows.length
     }
 
     // ── 6. USER SETTINGS ───────────────────────────────────────
@@ -373,58 +390,57 @@ serve(async (req: Request) => {
       for (const key of allowed) {
         if (key in (user_settings as object)) settingsRow[key] = (user_settings as Record<string, unknown>)[key]
       }
-      const { error: stErr } = await admin
+      const { error: stErr } = await supabase
         .from('user_settings')
         .upsert(settingsRow, { onConflict: 'user_id' })
       if (stErr) errors.push(`user_settings: ${stErr.message}`)
+      else written.user_settings = 1
     }
 
     // ── 7. SOFT DELETES ────────────────────────────────────────
     const deletedAt = new Date().toISOString()
 
     if (deleted.workouts?.length) {
-      // Validate ownership before soft-deleting.
-      const { error: dWErr } = await admin
+      const { error: dWErr } = await supabase
         .from('workouts')
         .update({ deleted_at: deletedAt })
         .in('id', deleted.workouts)
-        .eq('user_id', userId)
       if (dWErr) errors.push(`delete workouts: ${dWErr.message}`)
     }
     if (deleted.routines?.length) {
-      const { error: dRErr } = await admin
+      const { error: dRErr } = await supabase
         .from('routines')
         .update({ deleted_at: deletedAt })
         .in('id', deleted.routines)
-        .eq('user_id', userId)
       if (dRErr) errors.push(`delete routines: ${dRErr.message}`)
     }
 
     // ── 8. USER_STATE BLOB BACKUP ──────────────────────────────
     if (state_json !== null && state_json !== undefined) {
-      const { error: usErr } = await admin
+      const { error: usErr } = await supabase
         .from('user_state')
-        .upsert({ user_id: userId, state_json }, { onConflict: 'user_id' })
+        .upsert({ user_id: userId, state_json, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
       if (usErr) errors.push(`user_state: ${usErr.message}`)
+      else written.user_state = 1
     }
 
     // ── Response ───────────────────────────────────────────────
     if (errors.length > 0) {
-      console.error('[sync-push] partial errors:', errors)
+      console.error('[sync-push] errors:', errors)
       return new Response(
-        JSON.stringify({ ok: false, errors, timestamp: Date.now() }),
-        { status: 207, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        JSON.stringify({ ok: false, error: 'sync_failed' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
     return new Response(
-      JSON.stringify({ ok: true, timestamp: Date.now() }),
+      JSON.stringify({ ok: true, written }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
   } catch (err) {
     console.error('[sync-push]', err)
     return new Response(
-      JSON.stringify({ error: (err as Error).message ?? 'Internal server error' }),
+      JSON.stringify({ error: 'internal_error' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
   }
