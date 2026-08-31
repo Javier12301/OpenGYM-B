@@ -1,0 +1,221 @@
+{
+  "opengym_plan": 1,
+  "exported": "2026-08-28",
+  "name": "Plan semanal de Javier",
+  "week": {
+    "1": "r-lunes",
+    "2": "r-martes",
+    "4": "r-jueves",
+    "5": "r-viernes"
+  },
+  "customEx": [
+    {
+      "id": "cx-sentadilla-pendulo",
+      "n": "sentadilla péndulo (máquina)",
+      "bp": "upper legs"
+    },
+    {
+      "id": "cx-empuje-cadera",
+      "n": "empuje de cadera (máquina)",
+      "bp": "upper legs"
+    }
+  ],
+  "routines": [
+    {
+      "id": "r-lunes",
+      "name": "Lunes Pecho + Triceps + Hombro",
+      "emoji": "dumbbell",
+      "ex": [
+        {
+          "id": "0314",
+          "sets": 5,
+          "reps": 8,
+          "repsMin": 6,
+          "prog": "double"
+        },
+        {
+          "id": "0577",
+          "sets": 3,
+          "reps": 10,
+          "repsMin": 8,
+          "prog": "double"
+        },
+        {
+          "id": "1269",
+          "sets": 3,
+          "reps": 12,
+          "repsMin": 10,
+          "prog": "double"
+        },
+        {
+          "id": "0200",
+          "sets": 3,
+          "reps": 12,
+          "repsMin": 10,
+          "prog": "double"
+        },
+        {
+          "id": "0194",
+          "sets": 3,
+          "reps": 15,
+          "repsMin": 12,
+          "prog": "double"
+        },
+        {
+          "id": "0192",
+          "sets": 3,
+          "reps": 15,
+          "repsMin": 12,
+          "prog": "double"
+        }
+      ]
+    },
+    {
+      "id": "r-martes",
+      "name": "Martes - Espalda / Biceps / Abdomen",
+      "emoji": "pullup",
+      "ex": [
+        {
+          "id": "0197",
+          "sets": 5,
+          "reps": 8,
+          "repsMin": 6,
+          "prog": "double"
+        },
+        {
+          "id": "2330",
+          "sets": 3,
+          "reps": 10,
+          "repsMin": 8,
+          "prog": "double"
+        },
+        {
+          "id": "1350",
+          "sets": 3,
+          "reps": 10,
+          "repsMin": 8,
+          "prog": "double"
+        },
+        {
+          "id": "0070",
+          "sets": 3,
+          "reps": 12,
+          "repsMin": 10,
+          "prog": "double"
+        },
+        {
+          "id": "0315",
+          "sets": 3,
+          "reps": 15,
+          "repsMin": 12,
+          "prog": "double"
+        }
+      ]
+    },
+    {
+      "id": "r-jueves",
+      "name": "Jueves - Piernas",
+      "emoji": "legs",
+      "ex": [
+        {
+          "id": "cx-sentadilla-pendulo",
+          "sets": 5,
+          "reps": 12,
+          "repsMin": 6,
+          "prog": "double"
+        },
+        {
+          "id": "cx-empuje-cadera",
+          "sets": 3,
+          "reps": 10,
+          "repsMin": 8,
+          "prog": "double"
+        },
+        {
+          "id": "0586",
+          "sets": 3,
+          "reps": 15,
+          "repsMin": 12,
+          "prog": "double"
+        },
+        {
+          "id": "0585",
+          "sets": 3,
+          "reps": 12,
+          "repsMin": 10,
+          "prog": "double"
+        },
+        {
+          "id": "0598",
+          "sets": 3,
+          "reps": 15,
+          "repsMin": 12,
+          "prog": "double"
+        },
+        {
+          "id": "0605",
+          "sets": 3,
+          "reps": 15,
+          "repsMin": 10,
+          "prog": "double"
+        }
+      ]
+    },
+    {
+      "id": "r-viernes",
+      "name": "Viernes - FULL",
+      "emoji": "figureStrength",
+      "ex": [
+        {
+          "id": "2330",
+          "sets": 5,
+          "reps": 8,
+          "repsMin": 6,
+          "prog": "double"
+        },
+        {
+          "id": "0577",
+          "sets": 3,
+          "reps": 10,
+          "repsMin": 8,
+          "prog": "double"
+        },
+        {
+          "id": "0739",
+          "sets": 3,
+          "reps": 10,
+          "repsMin": 8,
+          "prog": "double"
+        },
+        {
+          "id": "1350",
+          "sets": 3,
+          "reps": 12,
+          "repsMin": 8,
+          "prog": "double"
+        },
+        {
+          "id": "0334",
+          "sets": 3,
+          "reps": 15,
+          "repsMin": 12,
+          "prog": "double"
+        },
+        {
+          "id": "0231",
+          "sets": 2,
+          "reps": 15,
+          "repsMin": 10,
+          "prog": "double"
+        },
+        {
+          "id": "0274",
+          "sets": 3,
+          "reps": 15,
+          "repsMin": 8,
+          "prog": "double"
+        }
+      ]
+    }
+  ]
+}

@@ -215,7 +215,10 @@ export function importFromApp(file, onDone) {
     if (parsed.error === 'empty') { toast(t('That file is empty')); return }
     if (parsed.error) { toast(t("That file's columns aren't recognised — see the docs for supported apps.")); return }
     if (parsed.kind === 'bodyweight' ? !parsed.bodyweight.length : !parsed.workouts.length) {
-      toast(t('Nothing to import from that file')); return
+      // Every row skipped for an unreadable date is a locale we don't know yet, not an empty
+      // export — saying so is the difference between a five-minute fix and a lost afternoon.
+      toast(parsed.badDates ? t("Couldn't read the dates in that file — check the date format.")
+        : t('Nothing to import from that file')); return
     }
     ui().openSheet(close => <ImportSummary parsed={parsed} close={close} />)
     onDone && onDone()
@@ -746,6 +749,53 @@ function DayAssign({ day, close }) {
 export const dayAssignSheet = day => ui().openSheet(close => <DayAssign day={day} close={close} />)
 
 /* ============================ workout detail ============================ */
+// Reps people actually did, not the number they meant to do: the most common completed count,
+// breaking ties toward the heavier set.
+const mostCommonReps = xs => {
+  const seen = new Map()
+  xs.filter(v => v > 0).forEach(v => seen.set(v, (seen.get(v) || 0) + 1))
+  let best = 0, top = 0
+  seen.forEach((count, v) => { if (count > top || (count === top && v > best)) { best = v; top = count } })
+  return best
+}
+
+/** One finished exercise -> the routine entry that would reproduce it. */
+export function cfgFromEntry(e) {
+  const done = e.sets.filter(x => x.done)
+  const src = done.length ? done : e.sets
+  const mode = (e.target && e.target.mode)
+    || (src.some(x => x.min > 0) ? 'cardio' : src.some(x => x.sec > 0) ? 'time' : 'reps')
+  const cfg = {
+    id: e.id, mode, sets: src.length || 1,
+    reps: mostCommonReps(src.map(x => x.r)) || 10,
+    weight: Math.max(0, ...src.map(x => x.w || 0)),
+  }
+  if (e.sg) cfg.sg = e.sg
+  if (e.target && e.target.bodyweight) cfg.bodyweight = true
+  if (e.target && e.target.side) cfg.side = true
+  if (mode === 'time') cfg.sec = Math.max(0, ...src.map(x => x.sec || 0)) || 45
+  if (mode === 'cardio') {
+    cfg.min = Math.max(0, ...src.map(x => x.min || 0)) || 20
+    cfg.speed = Math.max(0, ...src.map(x => x.speed || 0)) || 8
+  }
+  return cfg
+}
+
+/* An imported history arrives as workouts and *no* routines, so the weekly plan reads as
+   seven rest days while the log says otherwise — and training "LUNES TORSO A" again meant
+   re-adding its six exercises by hand every single time. The session already describes the
+   routine it came from; this just reads it back. The prescribed reps and weight barely
+   matter (buildSets prefers real history over both), so nothing here has to be clever. */
+export function saveWorkoutAsRoutine(w, close) {
+  const name = String(w.name || t('Workout')).trim()
+  const dup = (S().routines || []).find(r => String(r.name).trim().toLowerCase() === name.toLowerCase())
+  if (dup) { close(); nav('/plan/r/' + dup.id); toast(t('You already have a routine called {0}', name)); return }
+  const r = { id: uid(), name, emoji: DEFAULT_GLYPH, ex: w.entries.map(cfgFromEntry) }
+  update(s => { s.routines.push(r) })
+  close(); nav('/plan/r/' + r.id)
+  toast(t('Saved as a routine — now pick the days it runs on'))
+}
+
 function WorkoutDetail({ w, close }) {
   const st = useStore(s => s.S)
   return <>
@@ -759,6 +809,10 @@ function WorkoutDetail({ w, close }) {
           <div className="ss">{e.sets.filter(s => s.done).map(s => setLabel(e.id, s, e.target)).join('  ·  ') || t('no sets')}</div></div>
       </div>
     })}
+    <Button variant="primary" icon="play" onClick={() => { close(); beginWorkout(null, null, { ex: w.entries.map(cfgFromEntry), name: w.name }) }}>{t('Repeat this workout')}</Button>
+    <div style={{ height: 8 }} />
+    <Button onClick={() => saveWorkoutAsRoutine(w, close)}>{t('Save as a routine')}</Button>
+    <div style={{ height: 14 }} />
     <Button variant="danger" onClick={() => confirmSheet({ title: t('Delete workout?'), message: t('This removes it from your history for good.'), confirmText: t('Delete'), danger: true, onConfirm: () => { update(s => { s.workouts = s.workouts.filter(x => x.id !== w.id) }); close(); toast(t('Workout deleted')) } })}>{t('Delete workout')}</Button>
   </>
 }
@@ -823,18 +877,19 @@ export function WorkoutRow({ w, onClick }) {
 export function startFlow(routineId) {
   bwSheet({ required: true, onDone: bw => beginWorkout(routineId, bw) })
 }
-export function beginWorkout(routineId, bw) {
+export function beginWorkout(routineId, bw, opts) {
   const st = S()
   const r = routineId ? st.routines.find(x => x.id === routineId) : null
+  const list = (opts && opts.ex) || (r ? r.ex : [])
   // The prescription is applied as the session is built, so you walk up to the bar with the
   // right weight already on the screen instead of being told about it afterwards. `plan` is
   // kept on the entry purely so the workout can explain the number it chose.
-  const entries = (r ? r.ex : []).map(cfg => {
+  const entries = list.map(cfg => {
     const plan = nextPrescription(st, cfg, r)
     return { id: cfg.id, sg: cfg.sg, target: { ...cfg }, plan, sets: applyPrescription(buildSets(st, cfg), plan) }
   })
   update(s => {
-    s.active = { id: uid(), d: todayISO(), start: Date.now(), routineId, name: r ? r.name : t('Freestyle'), bw: bw || null, cur: 0, entries }
+    s.active = { id: uid(), d: todayISO(), start: Date.now(), routineId, name: (opts && opts.name) || (r ? r.name : t('Freestyle')), bw: bw || null, cur: 0, entries }
   })
   useUI.getState().stopRest()
   nav('/workout')
@@ -888,6 +943,27 @@ function TopWeight({ entryIdx, close }) {
   </>
 }
 export const topWeightSheet = entryIdx => ui().openSheet(close => <TopWeight entryIdx={entryIdx} close={close} />)
+
+/** Record what an exercise was actually worked at, the moment its last set is checked.
+ *  This was a sheet the user had to confirm on every single exercise, and the number it
+ *  offered was already the highest completed set — the same value `doFinishWorkout` writes
+ *  on its own at the end of the session. So it is written straight away and announced; the
+ *  sheet stays as the correction path behind the toast's action, instead of a gate. */
+export function saveTopWeight(entryIdx) {
+  const st = S()
+  const entry = st.active && st.active.entries[entryIdx]
+  const ex = entry && EXIDX[entry.id]
+  if (!entry || !ex) return
+  const worked = Math.max(0, ...entry.sets.filter(x => x.done).map(x => x.w || 0))
+  if (!(worked > 0)) return              // nothing loaded to remember (bodyweight-only work)
+  update(s => {
+    s.active.entries[entryIdx].topW = worked
+    const cur = s.exWeights[entry.id]
+    s.exWeights[entry.id] = { w: Math.max(worked, cur ? cur.w : 0), d: todayISO() }
+  })
+  toast(t('{0} · {1} saved', ex.n, fmtNum(worked) + ' ' + st.unit),
+    { label: t('Change'), onClick: () => topWeightSheet(entryIdx) })
+}
 
 // Shown when the last exercise's last set is checked — finish, or keep going.
 function WorkoutComplete({ close }) {

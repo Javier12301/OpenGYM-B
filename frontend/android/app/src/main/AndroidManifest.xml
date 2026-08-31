@@ -18,7 +18,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="opengym" android:host="auth" android:pathPrefix="/callback" />
+            </intent-filter>
         </activity>
+
+        <!-- Rest-timer cues (vibration at T-30s / T-10s, vibration + sound at 0) and the
+             notification's own -15s / +15s / Skip buttons. Woken by AlarmManager, so it has
+             to work in a process Android created from scratch after killing the app, so all of
+             its state lives in SharedPreferences and never in a static field. -->
+        <receiver android:name=".RestTimerReceiver" android:exported="false" />
+
+        <!-- Draggable overlay for the rest countdown — a second, movable view onto the same
+             state RestTimerCore already tracks, not a foreground service of its own. -->
+        <service android:name=".RestBubbleService" android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -36,4 +52,18 @@
          on Android 12+. Where it isn't granted, scheduling silently falls back to inexact
          alarms — the reminder still arrives, just not to the minute. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Android 16 "Live Update": lets the rest countdown be promoted to the top of the shade
+         and to a chip beside the clock, the way a navigation or timer app is. Ignored below
+         API 36; the ordinary ongoing notification is the fallback. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- Rest cues must land on the second: buzzing at 0:07 instead of 0:00 is worse than not
+         buzzing. USE_EXACT_ALARM is granted outright to timer/alarm apps, so unlike
+         SCHEDULE_EXACT_ALARM (kept as the pre-Android-13 fallback) it never sends the user
+         off to Settings. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Draws the rest-timer bubble on top of other apps — a special permission the user
+         grants per-app in system settings, not one Android hands out at install time. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 </manifest>

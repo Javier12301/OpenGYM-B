@@ -1,7 +1,7 @@
 # Third-party notices
 
 openGym — Copyright (C) 2026 Duarte Santos.
-openGym's own code is licensed under the **GNU AGPL v3.0** (see [LICENSE](LICENSE)).
+openGym's own code is licensed under the **GNU AGPL v3.0** (GNU AGPL v3.0).
 
 ## App store exception
 

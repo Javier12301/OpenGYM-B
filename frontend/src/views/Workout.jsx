@@ -9,7 +9,7 @@ import { beep, vibrate } from '../lib/sound.js'
 import { t } from '../lib/i18n.js'
 import { api } from '../lib/api.js'
 import Media from '../components/Media.jsx'
-import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, topWeightSheet, finishWorkout, workoutCompleteSheet, confirmSheet } from '../sheets.jsx'
+import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, saveTopWeight, finishWorkout, workoutCompleteSheet, confirmSheet } from '../sheets.jsx'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
 import { nextPrescription, applyPrescription } from '../lib/progression.js'
@@ -199,15 +199,19 @@ function ActiveWorkout() {
     const m = modeAt(idx)
     const cardioEntry = m === 'cardio'
     const isLastUnit = unitIdx >= units.length - 1
-    let askTop = false, exJustDone = false, workoutDone = false
+    let askTop = false, exJustDone = false, workoutDone = false, unitJustDone = false
     mutEntry(idx, e => {
       e.sets[i].done = !e.sets[i].done
       if (e.sets[i].done) {
         beep(S.sound, 1040, 0.12); vibrate(30)
         const isLastExInUnit = idx === unit[unit.length - 1]
         const unitDone = unit.every(ui => (ui === idx ? e : A.entries[ui]).sets.every(x => x.done))
-        if (isLastExInUnit && !unitDone) startRest(S.restSec)
+        // The Android notification says what is coming, not just that time is passing — the
+        // whole point is reading it from another app. After the last exercise of a unit the
+        // next set restarts the unit, so that is unit[0], superset or not.
+        if (isLastExInUnit && !unitDone) startRest(S.restSec, t('Rest'), t('Next: {0}', exOr(A.entries[unit[0]].id).n))
         else if (unitDone) stopRest()
+        if (unitDone) unitJustDone = true
         if (unitDone && isLastUnit) workoutDone = true      // last exercise's last set → done
         // Only loaded reps training has a "working weight" worth confirming — a bodyweight
         // plank has nothing to put in that slider, and neither does a set of push-ups
@@ -216,12 +220,16 @@ function ActiveWorkout() {
         if (e.sets.every(x => x.done)) { exJustDone = true; if (loaded && !e.asked) { e.asked = true; askTop = true } }
       }
     })
-    // reps: topWeight first (it chains into the finish/continue prompt on the last unit).
-    // cardio/timed or already-confirmed: go straight to the prompt.
-    if (askTop) topWeightSheet(idx)
-    else if (workoutDone) workoutCompleteSheet()
-    else if (exJustDone && cardioEntry) useUI.getState().toast(t('Cardio logged'))
-    else if (exJustDone && m === 'time') useUI.getState().toast(t('Hold logged'))
+    // reps: the working weight is recorded and announced, not asked for. Everything else is
+    // unchanged — the finish/continue prompt still follows on the last unit, it just no longer
+    // waits behind a confirmation sheet.
+    if (askTop) saveTopWeight(idx)
+    if (workoutDone) workoutCompleteSheet()
+    // The sheet this replaced offered "Save & next exercise"; dropping it left the finished
+    // exercise sitting on screen waiting for a tap on Next. Same move, one tap earlier.
+    else if (askTop && unitJustDone && unitIdx >= 0) update(s => { s.active.cur = units[unitIdx + 1][0] })
+    else if (!askTop && exJustDone && cardioEntry) useUI.getState().toast(t('Cardio logged'))
+    else if (!askTop && exJustDone && m === 'time') useUI.getState().toast(t('Hold logged'))
   }
 
   // Live-presence heartbeat so the admin dashboard can show who's training now. Signed-in only —

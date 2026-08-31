@@ -4,6 +4,8 @@
   "webDir": "dist",
   "backgroundColor": "#0c0e12",
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "_comment_adjustMargins": "Android 15 (targetSdk 35) forces edge-to-edge, and the Android WebView below v140 reports env(safe-area-inset-*) as 0 -- so the app's own --sab/--sat resolved to nothing and sheet buttons landed under the navigation bar. Capacitor sets the WebView's margins to the real system-bar insets instead, and consumes them, so env() stays 0 inside and nothing double-pads. 'auto' scopes this to the Android 15+ devices that actually have the problem.",
+    "adjustMarginsForEdgeToEdge": "auto"
   }
 }

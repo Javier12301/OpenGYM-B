@@ -66,3 +66,16 @@ export async function shareExport(json, filename) {
   const w = await Filesystem.writeFile({ path: filename, directory: Directory.Cache, data: json, encoding: Encoding.UTF8 })
   await Share.share({ title: filename, url: w.uri })
 }
+
+// Capacitor's app-resume event. More dependable than `visibilitychange` for "the user just came
+// back from WhatsApp", which is the moment anything that ran natively while frozen has to be
+// reconciled. Returns a cleanup function; a no-op off mobile.
+export function onAppResume(fn) {
+  if (!MOBILE) return () => {}
+  let handle = null, cancelled = false
+  import('@capacitor/app')
+    .then(({ App }) => App.addListener('resume', fn))
+    .then(h => { if (cancelled) h.remove(); else handle = h })
+    .catch(() => {})
+  return () => { cancelled = true; try { handle && handle.remove() } catch (e) { /* */ } }
+}

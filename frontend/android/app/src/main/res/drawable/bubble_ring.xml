@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Determinate ring for the floating bubble's countdown.
+
+     fromDegrees and toDegrees are deliberately equal. A RotateDrawable is level aware, so a span
+     between them makes it spin as the ProgressBar level changes, on top of the sweep the ring
+     shape is already doing from that same level: the arc ends up both shrinking and turning, and
+     never closes cleanly. Pinning both to 270 makes the rotation a constant, which is all it is
+     wanted for here, moving the sweep's origin from 3 o'clock to 12 o'clock.
+
+     Radii are absolute rather than ratios so the geometry does not drift with the view size. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background">
+        <shape android:shape="ring"
+            android:innerRadius="12dp"
+            android:thickness="3dp"
+            android:useLevel="false">
+            <solid android:color="#2AFFFFFF" />
+        </shape>
+    </item>
+    <item android:id="@android:id/progress">
+        <rotate android:fromDegrees="270" android:toDegrees="270" android:pivotX="50%" android:pivotY="50%">
+            <shape android:shape="ring"
+                android:innerRadius="12dp"
+                android:thickness="3dp"
+                android:useLevel="true">
+                <solid android:color="#32D74B" />
+            </shape>
+        </rotate>
+    </item>
+</layer-list>

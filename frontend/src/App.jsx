@@ -5,15 +5,18 @@ import { useUI } from './store/useUI.js'
 import { bindUI } from './components/ui.jsx'
 import { ACCENTS } from './lib/format.js'
 import { setLang, useLang } from './lib/i18n.js'
-import { setNav } from './lib/nav.js'
+import { nav, setNav } from './lib/nav.js'
 import { useWakeLock } from './lib/wakelock.js'
 import { startFlow } from './sheets.jsx'
+import { MOBILE } from './lib/mobile.js'
+import { exchangeCodeForSession } from './lib/supabase.js'
 import Icon from './components/Icon.jsx'
 import TabBar from './components/TabBar.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import Modals from './components/Modals.jsx'
 import Toast from './components/Toast.jsx'
 import RestTimer from './components/RestTimer.jsx'
+import SupabaseBanner from './components/SupabaseBanner.jsx'
 import Login from './views/Login.jsx'
 import Home from './views/Home.jsx'
 import Plan from './views/Plan.jsx'
@@ -25,7 +28,7 @@ import Library from './views/Library.jsx'
 import Settings from './views/Settings.jsx'
 import Admin from './views/Admin.jsx'
 
-bindUI(useUI)   // lets the shared controls open sheets without importing the store at module scope
+bindUI(useUI)
 
 function applyPrefs(theme, accent) {
   const de = document.documentElement
@@ -38,17 +41,65 @@ function applyPrefs(theme, accent) {
 function Shell() {
   const navigate = useNavigate()
   const loc = useLocation()
-  const { S, user, ready } = useStore()
+  const { S, user, ready, boot } = useStore()
   const isGuest = useStore(s => s.isGuest())
-  const langV = useLang()   // re-renders the whole shell when the language (pack) changes
+  const langV = useLang()
+
   useEffect(() => { setNav(navigate) }, [navigate])
   useEffect(() => { applyPrefs(S.theme, S.accent) }, [S.theme, S.accent])
   useEffect(() => { setLang(S.lang || 'en') }, [S.lang])
   useEffect(() => { document.documentElement.lang = S.lang || 'en' }, [langV, S.lang])
-  // every tab/route change starts at the top of the page
   useEffect(() => { window.scrollTo(0, 0) }, [loc.pathname])
-  // bound to the workout, not to the route — checking Stats mid-session keeps the screen on
   useWakeLock(!!S.active && S.keepAwake !== false)
+
+  // Mobile Deep Link handler for Google OAuth redirect
+  useEffect(() => {
+    if (!MOBILE) return
+    let handle = null
+    import('@capacitor/app').then(({ App: CapApp }) => {
+      CapApp.addListener('appUrlOpen', async ({ url }) => {
+        if (url && (url.includes('auth/callback') || url.includes('code=') || url.includes('access_token'))) {
+          try {
+            const { Browser } = await import('@capacitor/browser')
+            await Browser.close().catch(() => {})
+          } catch (e) { /* ignore */ }
+
+          const session = await exchangeCodeForSession(url)
+          if (session) {
+            boot()
+          }
+        }
+      }).then(h => { handle = h })
+    }).catch(() => {})
+
+    return () => {
+      if (handle && typeof handle.remove === 'function') handle.remove()
+    }
+  }, [boot])
+
+  // Android hardware back. Without a listener Capacitor falls back to the WebView's own
+  // history, which has nothing to do with a tab bar that navigates by absolute route — so
+  // back landed on Home from everywhere, including from on top of an open sheet.
+  useEffect(() => {
+    if (!MOBILE) return
+    let handle = null
+    import('@capacitor/app').then(({ App: CapApp }) => {
+      CapApp.addListener('backButton', () => {
+        // A sheet is the topmost thing on screen, so it takes the gesture first — the top one
+        // only, since sheets stack. A `locked` sheet still swallows back rather than letting it
+        // navigate away: it refuses the backdrop and the swipe for the same reason.
+        if (useUI.getState().sheets.length) { useUI.getState().closeTop(); return }
+        // Every tab navigates by absolute route, so there is no meaningful previous screen to
+        // pop. Back means "up to Home", and from Home it means "leave", as Android expects.
+        if (!window.location.hash.startsWith('#/home')) { nav('/home'); return }
+        CapApp.exitApp()
+      }).then(h => { handle = h })
+    }).catch(() => {})
+
+    return () => {
+      if (handle && typeof handle.remove === 'function') handle.remove()
+    }
+  }, [])
 
   const authed = user || isGuest
   if (!ready && !authed) return (
@@ -61,8 +112,7 @@ function Shell() {
 
   return (
     <>
-      {/* keyed on the route: a view that throws is contained, and switching tabs
-          re-mounts the boundary, so the tab bar is always a way out */}
+      <SupabaseBanner />
       <div id="app" className="vfade" key={loc.pathname}>
         <ErrorBoundary>
           {!authed ? <Login /> : (

@@ -153,6 +153,10 @@ button,.chip,.tile,.item,.wday,.cal-d,.swatch,.hm-c,.lrow,.seg button,.stp butto
 .small{font-size:13px;line-height:1.38}
 .accent{color:var(--acc)}
 .capitalize{text-transform:capitalize}
+/* Sentence case, not title case. Intl gives month headers as "agosto de 2026", and
+   `capitalize` would raise every word ("Agosto De 2026") — wrong in every language that
+   writes them with a preposition. */
+.cap1::first-letter{text-transform:uppercase}
 /* exercise names and body-part/equipment terms arrive lowercase from the dataset,
    so tags and chips capitalise by default. Anything that is a unit or a sentence opts
    back out — blanket-capitalising turned "60 kg" into "60 Kg" and a whole hint into
@@ -230,12 +234,14 @@ h4.sec{
   display:flex;align-items:center;justify-content:center;
   background:var(--tint,var(--acc));color:#fff;
 }
-.lrow-m{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.lrow-m{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
 .lrow-t{font-size:17px;letter-spacing:-.012em;line-height:1.25}
 .lrow-s{font-size:13px;color:var(--label-2);line-height:1.3}
-/* flex:none would let a long value ("Follow the routine (Linear progression)") run straight
-   through the title next to it, since the title's column is already free to shrink to nothing.
-   Letting the value shrink and ellipsise instead keeps the two out of each other's way. */
+/* The title column above needs `flex-basis:auto`, not the `flex:1` shorthand's `0`: with a zero
+   basis its shrink factor is also zero, so a long value ("Follow the routine (Linear
+   progression)") took the whole squeeze while the title box collapsed to nothing and its text —
+   which does not clip — painted straight over the value. With a content basis the two share the
+   shrink, and the value ellipsises into whatever is left. */
 .lrow-v{color:var(--label-2);font-size:17px;letter-spacing:-.012em;flex:0 1 auto;min-width:0;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
 .lrow-c{color:var(--label);font-size:15px;flex:none;--icon-stroke:2.4}
@@ -826,6 +832,13 @@ h4.sec{
   max-width:88vw;text-align:center;
 }
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+/* The toast is pointer-events:none so it never eats a tap meant for the set below it; the
+   action button opts itself back in, and only exists while there is an action to take. */
+#toast.show .toast-act{pointer-events:auto}
+.toast-act{
+  background:none;border:0;padding:0 0 0 14px;margin-left:12px;font:inherit;font-weight:600;
+  color:var(--acc);border-left:var(--hair) solid var(--sep);cursor:pointer;
+}
 
 /* ---------------------------------------------------------------- misc --- */
 .empty{text-align:center;color:var(--label-2);padding:44px 20px;font-size:15px;line-height:1.45}
