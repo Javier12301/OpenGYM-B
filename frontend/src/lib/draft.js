@@ -15,7 +15,8 @@
 import { EXIDX, isCardio } from './exercises.js'
 import { matchExercise } from './import-csv.js'
 import { esToEn, guessBodyPart } from './import-es.js'
-import { cleanupSg } from './history.js'
+import { cleanupSg, hasSetPlan, modeOf } from './history.js'
+import { POLICY_NAME } from './progression.js'
 import { parsePlan, llmExercise, convWeight } from './plan-share.js'
 import { addPlan, activePlan, scheduleRoutines } from './plans.js'
 import { uid } from './format.js'
@@ -23,16 +24,24 @@ import { t } from './i18n.js'
 
 /* ------------------------------ parse -> draft ------------------------------ */
 
+// A chat reply often wraps the JSON in a ``` fence or a sentence despite being asked not to: take
+// the outermost object. Anything that still is not JSON says so in the user's language.
+function parseReply(text) {
+  const a = text.indexOf('{'), b = text.lastIndexOf('}')
+  try { return JSON.parse(a >= 0 && b > a ? text.slice(a, b + 1) : text) }
+  catch { throw new Error(t('That isn’t valid JSON — paste the whole reply.')) }
+}
+
 const daysFrom = list => [...new Set((Array.isArray(list) ? list : []).map(Number)
   .filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b)
 
-// Names -> ids, never guessed: anything matchExercise will not commit to stays a `{ name }`.
-function resolveAlternatives(list, mainId) {
+// Names -> ids, never guessed: anything the matcher will not commit to stays a `{ name }`.
+function resolveAlternatives(list, mainId, match = matchExercise) {
   const out = []
   ;(Array.isArray(list) ? list : []).forEach(raw => {
     const name = String(raw ?? '').trim()
     if (!name) return
-    const id = matchExercise(name)
+    const id = match(name)
     if (id) { if (id !== mainId && !out.includes(id)) out.push(id) }
     else if (!out.some(a => typeof a === 'object' && a.name.toLowerCase() === name.toLowerCase())) out.push({ name })
   })
@@ -68,19 +77,32 @@ function withSetPlan(cfg, raw, unit, targetUnit) {
   return out
 }
 
-function routineDraft(r, ri, unit, targetUnit) {
+const nameOf = e => String((e && (e.name ?? e.n)) || '').trim()
+const entriesOf = r => (Array.isArray(r.exercises) ? r.exercises : []).filter(e => e && typeof e === 'object' && nameOf(e))
+const parseCfg = (e, unit, targetUnit) => withSetPlan(llmExercise(e, unit, targetUnit), e, unit, targetUnit)
+
+// Per-exercise settings an AI may also state. Anything malformed is left out rather than guessed.
+function optionalsOf(e) {
+  const o = {}
+  if (typeof e.prog === 'string' && POLICY_NAME[e.prog]) o.prog = e.prog
+  if (Number(e.inc) > 0) o.inc = Number(e.inc)
+  if (typeof e.bodyweight === 'boolean') o.bodyweight = e.bodyweight
+  if (e.side === true) o.side = true
+  return o
+}
+
+function routineDraft(r, ri, unit, targetUnit, match = matchExercise) {
   const ex = []
-  ;(Array.isArray(r.exercises) ? r.exercises : []).forEach(e => {
-    const name = String((e && (e.name ?? e.n)) || '').trim()
-    if (!name) return
-    const id = matchExercise(name)
-    const cfg = withSetPlan(llmExercise(e || {}, unit, targetUnit), e || {}, unit, targetUnit)
+  entriesOf(r).forEach(e => {
+    const name = nameOf(e)
+    const id = match(name)
+    const cfg = { ...parseCfg(e, unit, targetUnit), ...optionalsOf(e) }
     const out = id ? { id, ...cfg } : { pending: { name, raw: e }, ...cfg }
-    const label = e && e.superset != null ? String(e.superset).trim() : ''
+    const label = e.superset != null ? String(e.superset).trim() : ''
     if (label) out.sg = 'sg' + ri + '-' + label
     // Cardio has no alternatives list in the editor, so none is kept for it here either.
-    const cardio = (e && e.mode === 'cardio') || (id && isCardio(id))
-    const alts = cardio ? [] : resolveAlternatives(e && e.alternatives, id)
+    const cardio = e.mode === 'cardio' || (id && isCardio(id))
+    const alts = cardio ? [] : resolveAlternatives(e.alternatives, id, match)
     if (alts.length) out.alternatives = alts
     ex.push(out)
   })
@@ -90,7 +112,7 @@ function routineDraft(r, ri, unit, targetUnit) {
 
 /** Parse an `opengym_routine` (AI) or `opengym_plan` (app) file into a draft. Throws if it is neither. */
 export function draftFromImport(raw, targetUnit = 'kg') {
-  const data = typeof raw === 'string' ? JSON.parse(raw) : raw
+  const data = typeof raw === 'string' ? parseReply(raw) : raw
   if (data && data.opengym_routine) {
     if (!Array.isArray(data.routines)) throw new Error(t('this isn’t an openGym routine file'))
     const unit = data.unit === 'lb' ? 'lb' : 'kg'
@@ -125,6 +147,168 @@ export function draftFromImport(raw, targetUnit = 'kg') {
       ex: r.ex.map(e => conv(cardioCustom.has(e.id) && !e.mode ? { ...e, mode: 'cardio' } : { ...e }))
     }))
   }
+}
+
+/* ------------------------------ edit with AI ------------------------------ */
+//
+// An existing routine goes out as an `opengym_routine` (names, never ids), comes back from the AI,
+// and is opened as a one-routine draft aimed at that routine. The reply is not trusted to repeat
+// everything: each returned exercise is paired with the one it was (same exercise, same
+// occurrence - so a routine that does an exercise twice pairs them in order) and merged field by
+// field. A field the reply leaves out keeps its value; `null` clears it; a value replaces it.
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
+const OPTIONALS = ['prog', 'inc', 'bodyweight', 'side']
+
+// reps is the top of the range in this app; the AI format spells a range as repsMin/repsMax.
+const repsToLlm = (reps, lo) => (lo > 0 && lo < reps ? { repsMin: lo, repsMax: reps } : { reps })
+
+/** One routine as the AI format, so it can be pasted into a chat and edited there. */
+export function routineToLlm(routine, unit = 'kg') {
+  const labels = {}
+  const exercises = (routine.ex || []).map(e => {
+    const o = { name: (EXIDX[e.id] || {}).n || e.id }
+    const mode = modeOf(e)
+    if (mode === 'cardio') Object.assign(o, { mode: 'cardio', sets: e.sets }, e.min != null ? { minutes: e.min } : {}, e.speed != null ? { speed: e.speed } : {})
+    else if (mode === 'time') Object.assign(o, { mode: 'time', sets: e.sets }, e.sec != null ? { seconds: e.sec } : {}, e.weight != null ? { weight: e.weight } : {})
+    else {
+      o.sets = hasSetPlan(e)
+        ? e.setPlan.map(r => ({
+          ...(r.setType === 'warmup' ? { warmup: true } : {}),
+          ...(r.reps > 0 ? repsToLlm(r.reps, r.repsMin) : r.repsMin > 0 ? { repsMin: r.repsMin } : {}),
+          ...(r.weight != null ? { weight: r.weight } : {})
+        }))
+        : e.sets
+      if (e.reps != null) Object.assign(o, repsToLlm(e.reps, e.repsMin))
+      if (e.weight != null) o.weight = e.weight
+    }
+    if (e.sg) o.superset = labels[e.sg] ??= LETTERS[Object.keys(labels).length % LETTERS.length]
+    if (Array.isArray(e.alternatives) && e.alternatives.length) o.alternatives = e.alternatives.map(a => (EXIDX[a] || {}).n || a)
+    OPTIONALS.forEach(k => { if (e[k] != null) o[k] = e[k] })
+    return o
+  })
+  return { opengym_routine: 1, unit, routines: [{ name: routine.name, ...(routine.prog ? { prog: routine.prog } : {}), exercises }] }
+}
+
+// One returned exercise `e` over the original config `o`. `p` is the same exercise as parsed for a
+// new entry - its resolved superset id and alternatives are reused here.
+function mergeEx(o, e, p, unit, targetUnit) {
+  const was = modeOf(o)
+  const mode = has(e, 'mode') ? (e.mode === 'time' || e.mode === 'cardio' || e.mode === 'reps' ? e.mode : modeOf({ id: o.id })) : was
+  // Parsed as the mode it will have, so a reply that only says "seconds": 60 reads as a hold.
+  const q = parseCfg({ ...e, mode }, unit, targetUnit)
+  let m = structuredClone(o)
+  if (mode !== was) {
+    // A different mode is a different prescription: its numbers come from the reply, and only
+    // what does not depend on the mode is carried over.
+    const keep = {}
+    ;['key', 'sg', 'alternatives', 'bodyweight', 'prog', 'inc'].forEach(k => { if (o[k] !== undefined) keep[k] = o[k] })
+    m = { id: o.id, ...keep, ...q }
+  } else {
+    if (has(e, 'sets')) {
+      if (Array.isArray(e.sets) && q.setPlan) { m.setPlan = q.setPlan; m.sets = q.sets }
+      else if (e.sets === null) {
+        if (m.setPlan) m.sets = Math.max(1, m.setPlan.filter(r => r.setType !== 'warmup').length)
+        delete m.setPlan
+      } else { m.sets = q.sets; delete m.setPlan }
+    }
+    // reps and repsMin are one pair: a reply that restates the reps restates the range too.
+    if (['reps', 'repsMin', 'repsMax'].some(k => has(e, k)) && q.reps != null) {
+      m.reps = q.reps
+      if (q.repsMin) m.repsMin = q.repsMin; else delete m.repsMin
+    }
+    if (has(e, 'weight')) m.weight = e.weight === null ? 0 : (q.weight || 0)
+    if (has(e, 'seconds') || has(e, 'sec')) m.sec = q.sec
+    if (has(e, 'minutes') || has(e, 'min')) m.min = q.min
+    if (has(e, 'speed')) m.speed = q.speed
+  }
+  if (has(e, 'superset')) { if (p.sg) m.sg = p.sg; else delete m.sg }
+  if (has(e, 'alternatives')) { if (p.alternatives) m.alternatives = p.alternatives; else delete m.alternatives }
+  OPTIONALS.forEach(k => {
+    if (!has(e, k)) return
+    if (e[k] === null) delete m[k]
+    else if (p[k] !== undefined) m[k] = p[k]
+  })
+  return m
+}
+
+/**
+ * Parse an AI reply to `routineToLlm(routine)` into a draft that edits `routine` in place.
+ * Entries paired with an original carry `was` (its index in routine.ex); `base` is the routine
+ * as it was, so the review can say what is new, what changed and what was dropped.
+ */
+export function draftFromEdit(raw, routine, targetUnit = 'kg') {
+  const data = typeof raw === 'string' ? parseReply(raw) : raw
+  const src = data && data.opengym_routine && Array.isArray(data.routines) ? data.routines.find(r => r && typeof r === 'object') : null
+  if (!src) throw new Error(t('this isn’t an openGym routine file'))
+  const unit = data.unit === 'lb' ? 'lb' : 'kg'
+  const orig = routine.ex || []
+  // The routine's own exercises first: a custom exercise only this user has is not in the
+  // matcher's dataset, and must still pair with itself.
+  const own = new Map()
+  orig.forEach(e => [e.id, ...(e.alternatives || [])].forEach(id => {
+    const n = EXIDX[id] && EXIDX[id].n
+    if (n && !own.has(n.toLowerCase())) own.set(n.toLowerCase(), id)
+  }))
+  const match = name => own.get(name.toLowerCase()) || matchExercise(name)
+  const parsed = routineDraft(src, 0, unit, targetUnit, match)
+  const replies = entriesOf(src)
+  const seen = {}
+  const ex = parsed.ex.map((p, i) => {
+    if (!p.id) return p
+    const k = seen[p.id] = (seen[p.id] || 0) + 1
+    const at = orig.map((o, idx) => (o.id === p.id ? idx : -1)).filter(idx => idx >= 0)[k - 1]
+    if (at == null) return p
+    return { ...mergeEx(orig[at], replies[i], p, unit, targetUnit), was: at }
+  })
+  // A superset the reply kept together keeps its old id, so an unchanged routine commits unchanged.
+  const reused = new Set()
+  ;[...new Set(ex.map(e => e.sg).filter(Boolean))].forEach(sg => {
+    const olds = [...new Set(ex.filter(e => e.sg === sg).map(e => (e.was != null ? orig[e.was].sg : null)))]
+    const old = olds.length === 1 ? olds[0] : null
+    if (old && old !== sg && !reused.has(old) && !ex.some(e => e.sg === old)) {
+      reused.add(old)
+      ex.forEach(e => { if (e.sg === sg) e.sg = old })
+    }
+  })
+  cleanupSg(ex)
+  const prog = !has(src, 'prog') ? routine.prog : (typeof src.prog === 'string' && POLICY_NAME[src.prog] ? src.prog : src.prog === null ? undefined : routine.prog)
+  return {
+    kind: 'edit', targetRoutineId: routine.id, name: routine.name, group: '', unit, customEx: [], dropped: 0,
+    base: structuredClone(orig),
+    routines: [{ key: 'd0', include: true, name: String(src.name || '').trim() || routine.name, emoji: routine.emoji, ...(prog ? { prog } : {}), days: [], ex }]
+  }
+}
+
+// Key order and absent-vs-undefined do not make a config different.
+const canon = v => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().filter(k => x[k] !== undefined).map(k => [k, x[k]])) : x))
+
+/** For an edit draft: 'new', 'changed' or null (unchanged) for one of its entries. */
+export function editStatus(draft, e) {
+  if (!draft || draft.kind !== 'edit') return null
+  if (e.was == null) return 'new'
+  const { was, ...cfg } = e
+  return canon(cfg) === canon(draft.base[was]) ? null : 'changed'
+}
+
+/** For an edit draft: the original entries nothing in the draft points at any more. */
+export const removedOf = draft => (draft && draft.kind === 'edit'
+  ? draft.base.map((ex, idx) => ({ ex, idx })).filter(({ idx }) => !draft.routines[0].ex.some(e => e.was === idx))
+  : [])
+
+/** Put a removed original back, ahead of the first entry that came after it. Mutates the draft. */
+export function restoreRemoved(draft, idx) {
+  const ex = draft.routines[0].ex
+  if (ex.some(e => e.was === idx) || !draft.base[idx]) return
+  const at = ex.findIndex(e => e.was > idx)
+  ex.splice(at < 0 ? ex.length : at, 0, { ...structuredClone(draft.base[idx]), was: idx })
+  // Its superset partners lost the link when it left (a group of one is no group); give it back
+  // to the ones that still have none.
+  const sg = draft.base[idx].sg
+  if (sg) ex.forEach(e => { if (e.was != null && !e.sg && draft.base[e.was].sg === sg) e.sg = sg })
+  cleanupSg(ex)
 }
 
 const isPendingAlt = a => a && typeof a === 'object'
@@ -181,11 +365,10 @@ export function commitDraft(s, draft, dest = { kind: 'library' }) {
   })
   const known = id => !!EXIDX[id] || s.customEx.some(c => c.id === id)
 
-  const written = []
-  ;(draft.routines || []).filter(r => r.include !== false).forEach(r => {
+  const exOf = r => {
     const ex = []
     ;(r.ex || []).forEach(e => {
-      const { pending, ...cfg } = e
+      const { pending, was, ...cfg } = e
       let id = cfg.id ? (exIdMap[cfg.id] || cfg.id) : null
       if (pending) id = pending.create ? customFor(pending.name) : null
       if (!id) return
@@ -201,6 +384,25 @@ export function commitDraft(s, draft, dest = { kind: 'library' }) {
       ex.push(out)
     })
     cleanupSg(ex)
+    return ex
+  }
+
+  // An AI edit lands on the routine it came from: same id, so its history and every plan that
+  // schedules it stay pointed at it.
+  if (draft.kind === 'edit') {
+    const r = draft.routines[0]
+    const target = s.routines.find(x => x.id === draft.targetRoutineId)
+    if (!r || !target) return { routineIds: [] }
+    target.name = r.name || target.name
+    target.ex = exOf(r)
+    if (r.emoji !== undefined) target.emoji = r.emoji
+    if (r.prog) target.prog = r.prog; else delete target.prog
+    return { routineIds: [target.id] }
+  }
+
+  const written = []
+  ;(draft.routines || []).filter(r => r.include !== false).forEach(r => {
+    const ex = exOf(r)
     // The file's name becomes the collection by default, so an imported program stays together.
     const group = (r.group ?? draft.group ?? '').trim()
     const routine = { id: uid(), name: r.name || t('Imported routine'), emoji: r.emoji, ...(r.prog ? { prog: r.prog } : {}), ...(group ? { group } : {}), ex }

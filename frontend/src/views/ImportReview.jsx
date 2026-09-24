@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
-import { commitDraft, pendingCount } from '../lib/draft.js'
+import { commitDraft, pendingCount, editStatus, removedOf, restoreRemoved } from '../lib/draft.js'
+import { exOr } from '../lib/exercises.js'
+import { exLine } from '../lib/history.js'
 import { activePlan } from '../lib/plans.js'
 import { t } from '../lib/i18n.js'
 import { DAYN, DAYS, exCount } from '../lib/format.js'
@@ -14,6 +16,10 @@ import Icon from '../components/Icon.jsx'
 import { Button, Check, Segmented, Switch, Row, TextField } from '../components/ui.jsx'
 import RoutineEditor from '../components/RoutineEditor.jsx'
 import DayChips, { WEEK_ORDER } from '../components/DayChips.jsx'
+
+// Where to go once the draft is gone. An edit returns to its routine; the redirect below runs in
+// the same render that clears the draft, so it is the one that has to know.
+let exitTo = '/plan'
 
 const dayList = days => WEEK_ORDER.filter(d => (days || []).includes(d)).map(d => t(DAYS[d])).join(', ')
 
@@ -26,8 +32,9 @@ export default function ImportReview() {
   const [dest, setDest] = useState('library')
   const [planName, setPlanName] = useState('')
   const [activate, setActivate] = useState(true)
-  useEffect(() => { if (!draft) nav('/plan', { replace: true }) }, [!!draft])
+  useEffect(() => { if (!draft) { nav(exitTo, { replace: true }); exitTo = '/plan' } }, [!!draft])
   if (!draft) return null
+  if (draft.kind === 'edit') return <EditReview draft={draft} />
 
   const plan = activePlan(S)
   const included = draft.routines.filter(r => r.include !== false)
@@ -140,6 +147,51 @@ export default function ImportReview() {
     <Button variant="primary" icon="download" data-testid="import-confirm" disabled={!included.length} onClick={confirm}>
       {t('Import {0} routines', included.length)}
     </Button>
+    <div style={{ height: 8 }} />
+    <Button variant="ghost" className="dim" onClick={cancel}>{t('Cancel')}</Button>
+    <div style={{ height: 30 }} />
+  </div>
+}
+
+/** An AI edit of one saved routine: the editor on the draft, what changed, and save/cancel. */
+function EditReview({ draft }) {
+  const S = useStore(s => s.S)
+  const update = useStore(s => s.update)
+  const { editDraft, setDraft, toast } = useUI.getState()
+  const r = draft.routines[0]
+  const leave = () => { exitTo = '/plan/r/' + draft.targetRoutineId; setDraft(null) }
+  const cancel = leave
+  const save = () => {
+    update(s => { commitDraft(s, draft, { kind: 'edit' }) })
+    leave()
+    toast(t('Routine updated'))
+  }
+  const added = r.ex.filter(e => editStatus(draft, e) === 'new').length
+  const changed = r.ex.filter(e => editStatus(draft, e) === 'changed').length
+  const gone = removedOf(draft)
+  const open = pendingCount(draft)
+  return <div className="narrow">
+    <RoutineEditor draft={draft} routine={r} back={cancel} backLabel={t('Cancel')} edit={fn => editDraft(d => fn(d.routines[0]))} />
+    <div className="small" data-testid="edit-summary" style={{ margin: '12px 2px', lineHeight: 1.4 }}>
+      {added + changed + gone.length
+        ? [[added, 'New: {0}'], [changed, 'Changed: {0}'], [gone.length, 'Removed: {0}']].filter(([n]) => n).map(([n, k]) => t(k, n)).join(' · ')
+        : t('The AI did not change any exercise.')}
+    </div>
+    {open > 0 && <div className="small" style={{ color: 'var(--orange)', marginBottom: 12, lineHeight: 1.4 }}>
+      {t(open === 1 ? '{0} name was not recognised — decide above. Anything left undecided is not saved.'
+        : '{0} names were not recognised — decide above. Anything left undecided is not saved.', open)}
+    </div>}
+    {gone.length > 0 && <>
+      <h4 className="sec">{t('Removed by the AI')}</h4>
+      <div className="list" style={{ marginBottom: 12 }}>{gone.map(({ ex, idx }) => <div key={idx} className="item" data-testid="edit-removed">
+        <div className="grow">
+          <div className="tt capitalize">{exOr(ex.id).n}</div>
+          <div className="ss">{exLine(ex, S.unit)}</div>
+        </div>
+        <Button size="sm" data-testid="edit-restore" onClick={() => editDraft(d => restoreRemoved(d, idx))}>{t('Restore')}</Button>
+      </div>)}</div>
+    </>}
+    <Button variant="primary" icon="check" data-testid="edit-save" onClick={save}>{t('Save changes')}</Button>
     <div style={{ height: 8 }} />
     <Button variant="ghost" className="dim" onClick={cancel}>{t('Cancel')}</Button>
     <div style={{ height: 30 }} />

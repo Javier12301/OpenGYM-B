@@ -17,7 +17,7 @@ import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
 import { parseImport, mergeImport } from './lib/import-csv.js'
 import { buildPlanBundle, printPlan } from './lib/plan-share.js'
-import { draftFromImport } from './lib/draft.js'
+import { draftFromImport, draftFromEdit, routineToLlm } from './lib/draft.js'
 import { llmPrompt } from './lib/llm-prompt.js'
 import { periodRange, selectWorkouts, toCSV, toJSON, toMarkdown } from './lib/export-history.js'
 import { estimate1RM, best1RM, is1RMRecord, REP_CAP } from './lib/onerm.js'
@@ -1124,6 +1124,40 @@ function ImportRoutine({ close }) {
   </>
 }
 export const importRoutineSheet = () => ui().openSheet(close => <ImportRoutine close={close} />)
+
+// Edit a saved routine through any AI: copy it out, paste the reply back, review the changes.
+// Same review screen and same single writer as an import (lib/draft.js).
+function AiEdit({ routine, close }) {
+  const st = useStore(s => s.S)
+  const [text, setText] = useState('')
+  const [err, setErr] = useState('')
+  const copy = async () => {
+    const ok = await copyText(llmPrompt(st.unit, routineToLlm(routine, st.unit)))
+    toast(ok ? t('Copied — paste it into any AI and say what to change') : t('Could not copy — select the text manually'))
+  }
+  const review = () => {
+    try {
+      useUI.getState().setDraft(draftFromEdit(text, routine, st.unit))
+      close()
+      nav('/import')
+    } catch (e) {
+      setErr(e.message || t('this isn’t an openGym routine file'))
+    }
+  }
+  return <>
+    <h3>{t('Edit with AI')}</h3>
+    <div className="muted small">{t('Copy this routine for your AI, tell it what to change, and paste its reply here. Nothing changes until you have reviewed it.')}</div>
+    <div style={{ height: 10 }} />
+    <Button icon="sparkles" data-testid="ai-edit-copy" onClick={copy}>{t('Copy routine for AI')}</Button>
+    <div style={{ height: 12 }} />
+    <textarea className="input" data-testid="ai-edit-reply" rows={7} value={text} spellCheck={false}
+      placeholder={'{ "opengym_routine": 1, ... }'} onChange={e => { setText(e.target.value); setErr('') }} />
+    {err && <div className="small" style={{ color: 'var(--red)', marginTop: 6 }}>{err}</div>}
+    <div style={{ height: 10 }} />
+    <Button variant="primary" data-testid="ai-edit-review" disabled={!text.trim()} onClick={review}>{t('Review changes')}</Button>
+  </>
+}
+export const aiEditSheet = routine => ui().openSheet(close => <AiEdit routine={routine} close={close} />)
 
 /* ============================ training plans ============================ */
 // Switching programs changes which routine each weekday resolves to — and nothing else. The

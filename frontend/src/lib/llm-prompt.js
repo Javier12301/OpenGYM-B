@@ -10,7 +10,9 @@
 // rather than guessed at.
 import { catalogText } from './llm-catalog.js'
 
-export function llmPrompt(unit = 'kg') {
+// `current` is a routine in this same format (see routineToLlm): the prompt then asks for that
+// routine back, changed, instead of a new plan.
+export function llmPrompt(unit = 'kg', current = null) {
   return `You are writing a strength-training plan for the OpenGYM app.
 
 Reply with ONE JSON object and nothing else - no explanation, no markdown fence.
@@ -61,5 +63,21 @@ RULES
 
 CATALOGUE (english | espanol)
 ${catalogText()}
-`
+${current ? editBlock(current) : ''}`
 }
+
+const editBlock = current => `
+EDITING AN EXISTING ROUTINE
+The user wants to change the routine below. Reply with the WHOLE routine - one entry in
+"routines" - in the format above, keeping every exercise name exactly as it is written here.
+- A field you leave out keeps its current value. null removes it: "alternatives": null,
+  "superset": null, "sets": null (drops a per-set plan), "prog": null.
+- Leave an exercise out to remove it. New exercises can go anywhere in the list.
+- These optional fields may appear; keep them unless asked: "prog" (progression: "linear",
+  "double", "greyskull" or "off"), "inc" (weight step), "bodyweight", "side" (reps per side).
+
+CURRENT ROUTINE
+${JSON.stringify(current, null, 1)}
+
+What the user wants changed comes next.
+`

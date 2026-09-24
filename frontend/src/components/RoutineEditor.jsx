@@ -14,6 +14,7 @@ import { Thumb } from './Media.jsx'
 import { glyphPicker, exercisePicker, exConfigSheet, collectionPicker, ResolveRow } from '../sheets.jsx'
 import Icon from './Icon.jsx'
 import { glyphOf } from '../lib/glyphs.js'
+import { editStatus } from '../lib/draft.js'
 import { Button, SelectRow, Row } from './ui.jsx'
 import { POLICIES_FOR, POLICY_NAME, POLICY_DESC } from '../lib/progression.js'
 import BodyMap from './BodyMap.jsx'
@@ -107,14 +108,20 @@ export default function RoutineEditor({ routine: r, edit, back, backLabel, draft
       // could neither see nor delete, but that still turned up in the workout.
       const ex = lookup(e.id)
       const altsToReview = pendingAlts(e)
+      const status = editStatus(draft, e)
       return <div key={i}>
         {unitFirst.has(i) && <div className="ss-label"><Icon name="link" />{t('Superset')}</div>}
         <div className={'item' + (inSS.has(i) ? ' in-ss' : '')} onClick={() => {
-          exConfigSheet(ex, e, cfg => exEdit(x => { x[i] = { id: x[i].id, sg: x[i].sg, ...cfg } }), () => remove(i), r)
+          // The config sheet returns only the config; identity fields stay (`was` pairs an AI
+          // edit with the original, `key` ties the entry to its slot).
+          exConfigSheet(ex, e, cfg => exEdit(x => {
+            const { id, sg, was, key } = x[i]
+            x[i] = { id, ...(sg ? { sg } : {}), ...(was != null ? { was } : {}), ...(key ? { key } : {}), ...cfg }
+          }), () => remove(i), r)
         }}>
           <Thumb ex={ex} />
           <div className="grow">
-            <div className="tt capitalize">{ex.n}</div>
+            <div className="tt capitalize">{ex.n}{status && <span className={'tag' + (status === 'new' ? ' acc' : '')} data-testid={'edit-' + status} style={{ marginLeft: 6 }}>{t(status === 'new' ? 'Added' : 'Changed')}</span>}</div>
             <div className="ss">{exLine(e, S.unit)}</div>
             {altsToReview > 0 && <div className="small" style={{ color: 'var(--orange)' }}>{t(altsToReview === 1 ? '{0} alternative to review' : '{0} alternatives to review', altsToReview)}</div>}
           </div>

@@ -2,7 +2,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useEffect } from 'react'
 import { useStore } from '../store/useStore.js'
 import { t } from '../lib/i18n.js'
-import { confirmSheet } from '../sheets.jsx'
+import { confirmSheet, aiEditSheet } from '../sheets.jsx'
 import { Button } from '../components/ui.jsx'
 import RoutineEditor from '../components/RoutineEditor.jsx'
 
@@ -19,6 +19,8 @@ export default function RoutineEdit() {
     <RoutineEditor routine={r} edit={fn => update(s => { fn(s.routines.find(x => x.id === id)) })}
       back={() => nav('/plan')} backLabel={t('Plan')} />
     <div style={{ height: 10 }} />
+    <Button icon="sparkles" data-testid="ai-edit-open" onClick={() => aiEditSheet(r)}>{t('Edit with AI')}</Button>
+    <div style={{ height: 8 }} />
     <Button variant="danger" onClick={() => confirmSheet({
       title: t('Delete routine?'), message: t('“{0}” and its exercises will be removed.', r.name), confirmText: t('Delete'), danger: true,
       onConfirm: () => {
