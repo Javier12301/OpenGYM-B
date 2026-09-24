@@ -26,6 +26,19 @@ export const useUI = create((set, get) => ({
   toastAction: null,   // { label, onClick } shown beside the message
   timer: null,         // rest countdown between sets — { left, total, endsAt, label, nextLabel }
   work: null,          // work countdown DURING a timed set (issue #16) — { left, total, endsAt, label }
+  // An import under review (see lib/draft.js). Held here, never in S: nothing reaches the real
+  // routines until the review screen commits it. Lost on reload by design — it is seconds old.
+  draft: null,
+
+  setDraft(draft) { set({ draft }) },
+  // Same producer style as the main store's `update`, on a copy, so a render never sees a half-edit.
+  editDraft(mut) {
+    const d = get().draft
+    if (!d) return
+    const next = structuredClone(d)
+    mut(next)
+    set({ draft: next })
+  },
 
   openSheet(render, { kind = 'sheet', locked = false } = {}) {
     const id = uid()

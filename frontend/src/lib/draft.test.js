@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { draftFromImport, pendingCount, commitDraft } from './draft.js'
-import { parseAnyPlan, parseRoutineImport } from './plan-share.js'
+import { matchExercise } from './import-csv.js'
 import { migratePlans } from './plans.js'
 
 const BENCH = 'dumbbell incline bench press'
@@ -25,12 +25,15 @@ describe('draftFromImport', () => {
     const raw = llm([routine('Push', [exercise(), exercise(EXTENSION)], [6, 1, 6, -1, 7])], { unit: 'lb' })
     const before = structuredClone(raw)
     const draft = draftFromImport(raw, 'kg')
-    const old = parseRoutineImport(raw, 'kg')
-    expect(draft).toMatchObject({ kind: 'routine', name: 'Shared week', unit: old.unit, customEx: [], dropped: 0 })
+    expect(draft).toMatchObject({ kind: 'routine', name: 'Shared week', unit: 'lb', customEx: [], dropped: 0 })
     expect(draft.routines).toHaveLength(1)
     expect(draft.routines[0]).toMatchObject({ include: true, name: 'Push', days: [1, 6] })
     expect(typeof draft.routines[0].key).toBe('string')
-    expect(draft.routines[0].ex).toEqual(old.routines[0].ex)
+    // The exact config the importer has always produced: 25 lb converted once, `reps` the top.
+    expect(draft.routines[0].ex).toEqual([
+      { id: matchExercise(BENCH), sets: 4, mode: 'reps', reps: 12, repsMin: 8, weight: 11.3 },
+      { id: matchExercise(EXTENSION), sets: 4, mode: 'reps', reps: 12, repsMin: 8, weight: 11.3 }
+    ])
     expect(raw).toEqual(before)
   })
 
@@ -39,10 +42,10 @@ describe('draftFromImport', () => {
     const draft = draftFromImport(JSON.stringify(llm([routine('Push', [exercise(), missing, exercise(EXTENSION)])])))
     const entries = draft.routines[0].ex
     expect(entries).toHaveLength(3)
-    expect(entries[0].id).toBe(parseRoutineImport(llm([routine('Push', [exercise()])])).routines[0].ex[0].id)
+    expect(entries[0].id).toBe(matchExercise(BENCH))
     expect(entries[1]).toMatchObject({ sets: 2, mode: 'reps', reps: 12, repsMin: 8, weight: 25, pending: { name: UNKNOWN, raw: missing } })
     expect(entries[1]).not.toHaveProperty('id')
-    expect(entries[2].id).toBe(parseRoutineImport(llm([routine('Legs', [exercise(EXTENSION)])])).routines[0].ex[0].id)
+    expect(entries[2].id).toBe(matchExercise(EXTENSION))
   })
 
   it('groups only consecutive equal superset labels and leaves singletons ungrouped', () => {
@@ -64,7 +67,7 @@ describe('draftFromImport', () => {
     const names = [EXTENSION, UNKNOWN, EXTENSION, BENCH, CURL]
     const draft = draftFromImport(llm([routine('Mix', [exercise(BENCH, { alternatives: names }), exercise(UNKNOWN, { alternatives: [CURL, 'Unknown Alt XYZ'] })])]))
     const [main, pending] = draft.routines[0].ex
-    const ids = parseRoutineImport(llm([routine('Legs', [exercise(EXTENSION), exercise(CURL)])])).routines[0].ex.map(e => e.id)
+    const ids = [EXTENSION, CURL].map(matchExercise)
     expect(main.alternatives).toEqual([ids[0], { name: UNKNOWN }, ids[1]])
     expect(pending.alternatives).toEqual([ids[1], { name: 'Unknown Alt XYZ' }])
   })
@@ -85,13 +88,8 @@ describe('draftFromImport', () => {
     expect(draft.routines[0].ex).toEqual([{ id: 'source-custom', sets: 3 }])
   })
 
-  it('throws the same errors as parseAnyPlan for invalid input', () => {
-    for (const raw of ['{', { routines: [] }]) {
-      let message
-      try { parseAnyPlan(raw) } catch (error) { message = error.message }
-      expect(message).toBeTruthy()
-      expect(() => draftFromImport(raw)).toThrow(message)
-    }
+  it('throws on input that is neither format', () => {
+    for (const raw of ['{', { routines: [] }, { opengym_routine: 1, routines: {} }]) expect(() => draftFromImport(raw)).toThrow()
   })
 })
 

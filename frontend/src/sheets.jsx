@@ -16,7 +16,8 @@ import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
 import { parseImport, mergeImport } from './lib/import-csv.js'
-import { buildPlanBundle, parsePlan, mergePlan, printPlan, parseAnyPlan, applyResolutions } from './lib/plan-share.js'
+import { buildPlanBundle, printPlan } from './lib/plan-share.js'
+import { draftFromImport } from './lib/draft.js'
 import { llmPrompt } from './lib/llm-prompt.js'
 import { periodRange, selectWorkouts, toCSV, toJSON, toMarkdown } from './lib/export-history.js'
 import { estimate1RM, best1RM, is1RMRecord, REP_CAP } from './lib/onerm.js'
@@ -503,7 +504,10 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
   const bw = !cardio && isBw({ ...c, id: ex.id })
   const perSide = isPerSide(c)
   // A range exists only when a bottom is set below the top; `reps` is always the top.
-  const alts = alternativesOf(c)
+  // In an import draft an alternative can still be a `{ name }` waiting to be resolved; it is
+  // kept and shown so the decision is made here rather than lost on save.
+  const alts = (c.alternatives || []).filter(a => typeof a === 'string' || (a && a.name))
+  const setAlt = (i, v) => setC(x => ({ ...x, alternatives: alts.flatMap((a, j) => j !== i ? [a] : v == null ? [] : [v]) }))
   const ranged = c.repsMin > 0 && c.repsMin < (c.reps || 0)
   const repsFrom = c.repsMin || Math.max(1, (c.reps || 10) - 2)
   // Keep whatever the other mode already had (sets, weight) and fill only what is missing.
@@ -583,12 +587,26 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
       <h4 className="sec">{t('Alternatives')}</h4>
       <div className="muted small" style={{ marginBottom: 8 }}>{t('Offered when this one is taken. Your sets are always logged against what you actually do.')}</div>
       {alts.length > 0 && <div className="list" style={{ marginBottom: 8 }}>
-        {alts.map(id => { const a = exOr(id); return <div key={id} className="item" data-testid="exercise-alternative">
-          <Thumb ex={a} />
-          <div className="grow"><div className="tt capitalize">{a.n}</div><div className="ss">{t(a.tg || a.bp || '')}</div></div>
-          <button className="iconbtn" aria-label={t('Remove')} style={{ color: 'var(--red)' }}
-            onClick={() => setC(x => ({ ...x, alternatives: alts.filter(v => v !== id) }))}><Icon name="trash" /></button>
-        </div> })}
+        {alts.map((id, i) => {
+          if (typeof id === 'object') return <div key={'p' + i} className="item" data-testid="alternative-pending" style={{ alignItems: 'flex-start' }}>
+            <span className="lrow-i" style={{ color: 'var(--orange)' }}><Icon name="search" /></span>
+            <div className="grow">
+              <div className="tt capitalize">{id.name}</div>
+              <div className="ss">{t('Not recognised')}</div>
+              <ResolveRow created={!!id.create}
+                onPick={alt => setAlt(i, alt.id === ex.id || alts.includes(alt.id) ? null : alt.id)}
+                onCreate={v => setAlt(i, { ...id, create: v || undefined })}
+                onIgnore={() => setAlt(i, null)} />
+            </div>
+          </div>
+          const a = exOr(id)
+          return <div key={id} className="item" data-testid="exercise-alternative">
+            <Thumb ex={a} />
+            <div className="grow"><div className="tt capitalize">{a.n}</div><div className="ss">{t(a.tg || a.bp || '')}</div></div>
+            <button className="iconbtn" aria-label={t('Remove')} style={{ color: 'var(--red)' }}
+              onClick={() => setAlt(i, null)}><Icon name="trash" /></button>
+          </div>
+        })}
       </div>}
       <Button icon="plus" data-testid="add-alternative" onClick={() => exercisePicker(alt => {
         if (alt.id !== ex.id) setC(x => ({ ...x, alternatives: [...alts.filter(v => v !== alt.id), alt.id] }))
@@ -699,7 +717,7 @@ function PlanTools({ close }) {
     const f = ev.target.files[0]; ev.target.value = ''; if (!f) return
     const rd = new FileReader()
     rd.onload = () => {
-      try { const bundle = parsePlan(rd.result); close(); planImportSheet(bundle) }
+      try { openDraft(rd.result); close() }
       catch (e) { toast(t('Import failed: {0}', e.message)) }
     }
     rd.readAsText(f)
@@ -722,41 +740,6 @@ function PlanTools({ close }) {
     <h4 className="sec">{t('Built a plan with an AI?')}</h4>
     <Button variant="ghost" icon="sparkles" data-testid="import-routine-open" onClick={() => { close(); importRoutineSheet() }}>{t('Import a routine')}</Button>
     <div className="dim small" style={{ margin: '7px 2px 0', lineHeight: 1.4 }}>{t('Copy the instructions into any AI, paste back what it writes. Nothing is sent anywhere — you review everything before it is imported.')}</div>
-  </>
-}
-
-export const planImportSheet = bundle => ui().openSheet(close => <PlanImport bundle={bundle} close={close} />)
-
-function PlanImport({ bundle, close }) {
-  const [schedule, setSchedule] = useState(false)
-  const apply = () => {
-    update(s => mergePlan(s, bundle, { schedule }))
-    close()
-    toast(t('Added {0} routines to your plan', bundle.routineCount))
-    nav('/plan')
-  }
-  return <>
-    <h3>{bundle.name ? t('Import “{0}”', bundle.name) : t('Import this plan')}</h3>
-    <div className="muted small" style={{ marginBottom: 14 }}>
-      {t(bundle.routineCount === 1 ? '{0} routine' : '{0} routines', bundle.routineCount)}
-      {' · ' + exCount(bundle.exerciseCount)}
-      {bundle.scheduledDays > 0
-        ? ' · ' + t(bundle.scheduledDays === 1 ? 'scheduled on {0} day' : 'scheduled on {0} days', bundle.scheduledDays)
-        : ''}
-    </div>
-    <div className="dim small" style={{ marginBottom: 14, lineHeight: 1.4 }}>{t('These are added as new routines — nothing you already have is changed.')}</div>
-    {bundle.dropped > 0 && <div className="small" style={{ color: 'var(--yellow)', marginBottom: 14, lineHeight: 1.4 }}>
-      {t(bundle.dropped === 1
-        ? '{0} exercise in the file isn’t in your library and was left out.'
-        : '{0} exercises in the file aren’t in your library and were left out.', bundle.dropped)}
-    </div>}
-    {bundle.scheduledDays > 0 && <div className="row between" style={{ padding: '10px 2px', borderTop: '1px solid var(--sep)', borderBottom: '1px solid var(--sep)', marginBottom: 16, gap: 12 }}>
-      <div><div className="tt" style={{ fontSize: 15 }}>{t('Use this weekly schedule')}</div><div className="small dim">{t('Replaces your current Mon–Sun assignments.')}</div></div>
-      <Switch checked={schedule} onChange={setSchedule} />
-    </div>}
-    <Button variant="primary" onClick={apply}>{t('Add to my plan')}</Button>
-    <div style={{ height: 8 }} />
-    <Button variant="ghost" className="dim" onClick={close}>{t('Cancel')}</Button>
   </>
 }
 
@@ -995,80 +978,26 @@ function ExportHistory({ close }) {
 export const exportHistorySheet = () => ui().openSheet(close => <ExportHistory close={close} />)
 
 /* ============================ import from an LLM ============================ */
-// Nothing an LLM produced is ever written straight into your plan. The preview IS the feature:
-// it says what was understood, what was not, and lets you decide the difference. The weekly
-// calendar stays untouched unless you explicitly tick it.
-function ImportPreview({ bundle, close }) {
-  const st = useStore(s => s.S)
-  const [choices, setChoices] = useState({})
-  const [schedule, setSchedule] = useState(false)
-  const unresolved = bundle.unresolved || []
-  const settled = unresolved.filter((_, i) => choices[i]).length
-  const final = applyResolutions(bundle, choices, st.unit)
-
-  const doImport = () => {
-    close()
-    update(s => { mergePlan(s, final, { schedule }) })
-    nav('/plan')
-    toast(t('{0} routines imported', final.routines.length))
-  }
-  const pick = (i, action, id) => setChoices(c => ({ ...c, [i]: { action, id } }))
-  const label = c => c.action === 'pick' ? t('Using {0}', exOr(c.id).n)
-    : c.action === 'create' ? t('Added as your own exercise') : t('Left out')
-
-  return <>
-    <h3>{t('Review before importing')}</h3>
-    <div className="tiles" style={{ textAlign: 'left' }}>
-      <div className="tile"><div className="l">{t('Routines')}</div><div className="v" style={{ fontSize: '1.1rem' }}>{final.routineCount}</div></div>
-      <div className="tile"><div className="l">{t('Exercises')}</div><div className="v" style={{ fontSize: '1.1rem' }}>{final.exerciseCount}</div></div>
-      <div className="tile"><div className="l">{t('Recognised')}</div><div className="v" style={{ fontSize: '1.1rem' }}>{bundle.exerciseCount}</div></div>
-      <div className="tile"><div className="l">{t('Unresolved')}</div><div className="v" style={{ fontSize: '1.1rem', color: (unresolved.length - settled) ? 'var(--orange)' : undefined }}>{(unresolved.length - settled) || '—'}</div></div>
-    </div>
-
-    {unresolved.length > 0 && <>
-      <h4 className="sec">{t('Not recognised')}</h4>
-      <div className="muted small" style={{ marginBottom: 8 }}>{t('Pick an equivalent, add it as your own exercise, or leave it out.')}</div>
-      {unresolved.map((u, i) => {
-        const c = choices[i]
-        return <div key={i} className="sect-b" data-testid="import-unresolved" style={{ marginBottom: 8, padding: 12 }}>
-          <div className="tt capitalize" style={{ marginBottom: 8 }}>{u.name}</div>
-          {c ? <div className="row between">
-            <span className="small accent">{label(c)}</span>
-            <Button size="sm" variant="ghost" onClick={() => setChoices(x => { const n = { ...x }; delete n[i]; return n })}>{t('Change')}</Button>
-          </div> : <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <Button size="sm" icon="search" onClick={() => exercisePicker(ex => pick(i, 'pick', ex.id))}>{t('Pick an equivalent')}</Button>
-            <Button size="sm" icon="plus" onClick={() => pick(i, 'create')}>{t('Create as my own')}</Button>
-            <Button size="sm" variant="ghost" className="dim" onClick={() => pick(i, 'ignore')}>{t('Ignore')}</Button>
-          </div>}
-        </div>
-      })}
-    </>}
-
-    <h4 className="sec">{t('Routines')}</h4>
-    <div className="list" style={{ marginBottom: 12 }}>
-      {final.routines.map(r => <div key={r.id} className="item">
-        <span className="lrow-i"><Icon name="dumbbell" /></span>
-        <div className="grow"><div className="tt">{r.name}</div><div className="ss">{exCount(r.ex.length)}</div></div>
-      </div>)}
-    </div>
-
-    {/* Unticked by default, and staying that way. Importing a routine is not a reason to
-        overwrite the week you are already training: that is a separate decision, so it gets a
-        separate tick. */}
-    <div className="sect-b" style={{ marginBottom: 12 }}>
-      <Row icon="calendar" iconTint="var(--blue)" title={t('Apply the weekly schedule')}
-        subtitle={bundle.scheduledDays ? t('Replaces your current week ({0} days in this file).', bundle.scheduledDays) : t('This file has no weekly schedule.')}>
-        <Switch checked={schedule} data-testid="apply-schedule" disabled={!bundle.scheduledDays}
-          onChange={v => setSchedule(v && !!bundle.scheduledDays)} />
-      </Row>
-    </div>
-
-    <Button variant="primary" icon="download" data-testid="import-confirm" onClick={doImport}>{t('Import {0} routines', final.routineCount)}</Button>
-    <div style={{ height: 8 }} />
-    <Button variant="ghost" className="dim" onClick={close}>{t('Cancel')}</Button>
-  </>
+// Nothing an LLM (or a friend's plan file) produced is ever written straight into your plan.
+// Every import opens as a draft in the review screen (views/ImportReview.jsx); only its
+// confirm button writes, and the calendar changes only through the destination picked there.
+export function openDraft(raw) {
+  useUI.getState().setDraft(draftFromImport(raw, S().unit))
+  nav('/import')
 }
-export const importPreviewSheet = bundle => ui().openSheet(close => <ImportPreview bundle={bundle} close={close} />)
+
+// The three answers to "this name did not resolve", for a main exercise and an alternative alike.
+export function ResolveRow({ created, onPick, onCreate, onIgnore }) {
+  if (created) return <div className="row between" style={{ marginTop: 6, gap: 8 }}>
+    <span className="small accent">{t('Added as your own exercise')}</span>
+    <Button size="sm" variant="ghost" onClick={() => onCreate(false)}>{t('Change')}</Button>
+  </div>
+  return <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+    <Button size="sm" icon="search" data-testid="resolve-pick" onClick={() => exercisePicker(onPick)}>{t('Pick an equivalent')}</Button>
+    <Button size="sm" icon="plus" data-testid="resolve-create" onClick={() => onCreate(true)}>{t('Create as my own')}</Button>
+    <Button size="sm" variant="ghost" className="dim" data-testid="resolve-ignore" onClick={onIgnore}>{t('Ignore')}</Button>
+  </div>
+}
 
 function ImportRoutine({ close }) {
   const st = useStore(s => s.S)
@@ -1076,9 +1005,8 @@ function ImportRoutine({ close }) {
   const [err, setErr] = useState('')
   const load = raw => {
     try {
-      const bundle = parseAnyPlan(raw, st.unit)
+      openDraft(raw)
       close()
-      importPreviewSheet(bundle)
     } catch (e) {
       setErr(e.message || t('this isn’t an openGym routine file'))
     }

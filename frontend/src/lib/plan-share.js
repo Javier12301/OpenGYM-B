@@ -3,18 +3,15 @@
 // Two jobs:
 //  1. A small, self-contained file a friend can import into THEIR openGym — just the
 //     routines + the week schedule + the custom exercises those routines use. It never
-//     carries workouts, weigh-ins or settings, and importing MERGES (adds routines with
-//     fresh ids) so nothing the friend already has is touched.
+//     carries workouts, weigh-ins or settings. Importing goes through the draft review
+//     (lib/draft.js): routines are added with fresh ids, nothing the friend has is touched.
 //  2. A clean, printable page (Save as PDF) where a single exercise never splits across
 //     a page break — each exercise, and each routine that fits, stays in one place.
 
 import { EXIDX, isBodyweightEq } from './exercises.js'
-import { matchExercise } from './import-csv.js'
-import { esToEn, guessBodyPart } from './import-es.js'
 import { modeOf, fmtSec, isBw, isPerSide, sideReps } from './history.js'
-import { uid, todayISO, DAYN, fmtNum, exCount } from './format.js'
+import { todayISO, DAYN, fmtNum, exCount } from './format.js'
 import { t } from './i18n.js'
-import { weekOf } from './plans.js'
 
 const PLAN_FMT = 1
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]   // Mon-first, matching the Plan screen
@@ -105,69 +102,14 @@ export function parsePlan(raw) {
   }
 }
 
-/**
- * Merge a parsed bundle into a draft state `s` (call inside store.update).
- *  - customs: reuse one you already have with the same name + body part, else add it fresh
- *  - routines: always added as NEW routines (fresh ids) — never overwrites yours
- *  - schedule: optional; when on, the shared week REPLACES yours (days the shared plan
- *    leaves empty become rest days — a half-overwritten week would silently mix two plans)
- */
-export function mergePlan(s, bundle, { schedule } = {}) {
-  s.customEx = s.customEx || []
-  const exIdMap = {}
-  bundle.customEx.forEach(c => {
-    const same = s.customEx.find(x => (x.n || '').toLowerCase() === (c.n || '').toLowerCase() && x.bp === c.bp)
-    if (same) { exIdMap[c.id] = same.id; return }
-    const nid = uid()
-    exIdMap[c.id] = nid
-    // Same shape the custom-exercise editor writes (`tg`/`eq` present, even if empty).
-    // A bundle only carries {id,n,bp,desc}, and pushing that verbatim put a record with no
-    // `tg` into the catalogue — which is what made the exercise search throw on the next
-    // keystroke. The search is null-safe now; this keeps the bad record from existing.
-    s.customEx.push({ id: nid, n: c.n, bp: c.bp, tg: '', eq: 'custom', custom: true, ...(c.desc ? { desc: c.desc } : {}) })
-  })
-  const ridMap = {}
-  bundle.routines.forEach(r => {
-    const nid = uid()
-    ridMap[r.id] = nid
-    s.routines.push({
-      id: nid,
-      name: r.name || t('Shared routine'),
-      emoji: r.emoji,
-      ...(r.prog ? { prog: r.prog } : {}),
-      ex: (r.ex || []).map(e => {
-        const out = { ...e, id: exIdMap[e.id] || e.id }
-        // Alternatives are exercise ids too, so they go through the same remap — a custom
-        // exercise that arrived under a fresh id would otherwise leave a dangling reference.
-        // Anything that still resolves to nothing is dropped rather than kept as a dead entry.
-        if (Array.isArray(e.alternatives)) {
-          const alts = e.alternatives.map(id => exIdMap[id] || id).filter(id => !!EXIDX[id] || Object.values(exIdMap).includes(id))
-          if (alts.length) out.alternatives = alts; else delete out.alternatives
-        }
-        return out
-      })
-    })
-  })
-  if (schedule) {
-    const wk = weekOf(s)
-    WEEK_ORDER.forEach(d => { delete wk[d] })
-    Object.entries(bundle.week || {}).forEach(([d, oldId]) => {
-      if (ridMap[oldId]) wk[d] = ridMap[oldId]
-    })
-  }
-  return { routines: bundle.routines.length }
-}
-
 /* --------------------------- import from an LLM --------------------------- */
 //
 // A second, deliberately looser input format. `opengym_plan` files are written BY this app and
 // carry exercise ids; an LLM has no way to know an id, so `opengym_routine` files carry names
 // and OpenGYM resolves them.
 //
-// Resolution reuses `matchExercise` from the CSV importer rather than a second algorithm: it
-// already normalises accents, translates the Spanish vocabulary, expands shorthand, and — the
-// part worth having — REFUSES to guess when a name is ambiguous. A name it cannot resolve
-// becomes an `unresolved` entry for the preview to ask about, never a silent best guess.
+// The names are resolved in lib/draft.js; this part only turns one exercise object's numbers
+// into a config.
 const LB_PER_KG = 2.2046226218
 
 const round1 = v => Math.round(v * 10) / 10
@@ -191,84 +133,6 @@ export function llmExercise(raw, unit, target) {
   const bottom = Math.max(1, Math.round(num(raw.repsMin, top)))
   const out = { sets, mode: 'reps', reps: top, weight: convWeight(num(raw.weight, 0), unit, target) }
   if (bottom < top) out.repsMin = bottom
-  return out
-}
-
-/**
- * Parse an LLM-generated routine file into the same bundle shape `mergePlan` already consumes,
- * plus the list of names that could not be resolved.
- *
- * `targetUnit` is the unit the app is in: weights arrive in the file's own unit and are
- * converted once, here, rather than being silently taken as kilograms.
- */
-export function parseRoutineImport(raw, targetUnit = 'kg') {
-  const data = typeof raw === 'string' ? JSON.parse(raw) : raw
-  if (!data || !data.opengym_routine || !Array.isArray(data.routines)) {
-    throw new Error(t('this isn’t an openGym routine file'))
-  }
-  const unit = data.unit === 'lb' ? 'lb' : 'kg'
-  const unresolved = []
-  const week = {}
-  const routines = data.routines.filter(r => r && typeof r === 'object').map((r, ri) => {
-    const ex = []
-    ;(Array.isArray(r.exercises) ? r.exercises : []).forEach((e, ei) => {
-      const name = String((e && (e.name ?? e.n)) || '').trim()
-      if (!name) return
-      const id = matchExercise(name)
-      if (!id) { unresolved.push({ name, routine: ri, index: ei, raw: e }); return }
-      ex.push({ id, ...llmExercise(e || {}, unit, targetUnit) })
-    })
-    const id = 'llm' + ri
-    // Days are optional and only ever *offered* — applying them is a separate, unticked choice
-    // in the preview, because importing a routine must not silently rewrite your calendar.
-    ;(Array.isArray(r.days) ? r.days : []).forEach(d => {
-      const n = Number(d)
-      if (Number.isInteger(n) && n >= 0 && n <= 6) week[n] = id
-    })
-    return { id, name: String(r.name || '').trim() || t('Imported routine'), ex }
-  })
-  return {
-    name: String(data.name || '').trim(),
-    routines, week, customEx: [], unresolved, unit,
-    dropped: 0,
-    routineCount: routines.length,
-    exerciseCount: routines.reduce((n, r) => n + r.ex.length, 0),
-    scheduledDays: WEEK_ORDER.filter(d => week[d]).length
-  }
-}
-
-/** Detect which of the two formats a pasted blob is, and parse it accordingly. */
-export function parseAnyPlan(raw, targetUnit = 'kg') {
-  const data = typeof raw === 'string' ? JSON.parse(raw) : raw
-  if (data && data.opengym_routine) return { kind: 'routine', ...parseRoutineImport(data, targetUnit) }
-  return { kind: 'plan', unresolved: [], ...parsePlan(data) }
-}
-
-/**
- * Apply the preview's decisions to a parsed bundle before it is merged.
- *
- * `choices` maps an unresolved index to either `{ action:'pick', id }` (use this exercise),
- * `{ action:'create' }` (make it a custom exercise) or anything else, meaning ignore it. It is
- * applied as a transformation rather than in place so the preview can be reopened and changed
- * without the parse having to be redone.
- */
-export function applyResolutions(bundle, choices, targetUnit = 'kg') {
-  const out = { ...bundle, routines: bundle.routines.map(r => ({ ...r, ex: [...r.ex] })), customEx: [...(bundle.customEx || [])] }
-  ;(bundle.unresolved || []).forEach((u, i) => {
-    const c = choices[i]
-    if (!c || (c.action !== 'pick' && c.action !== 'create')) return
-    let id = c.id
-    if (c.action === 'create') {
-      id = 'c' + uid()
-      // Same shape the custom-exercise editor writes — `tg`/`eq` present so every reader,
-      // the exercise search included, can treat it like any other record.
-      out.customEx.push({ id, n: u.name.toLowerCase(), bp: guessBodyPart(esToEn(u.name.toLowerCase())), tg: '', eq: 'custom', custom: true })
-    }
-    if (!id) return
-    const r = out.routines[u.routine]
-    if (r) r.ex.push({ id, ...llmExercise(u.raw || {}, bundle.unit || 'kg', targetUnit) })
-  })
-  out.exerciseCount = out.routines.reduce((n, r) => n + r.ex.length, 0)
   return out
 }
 

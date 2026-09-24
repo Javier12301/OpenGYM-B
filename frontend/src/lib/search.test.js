@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { matchesExerciseQuery } from './search.js'
 import { EXIDX, allExercises } from './exercises.js'
-import { mergePlan } from './plan-share.js'
+import { commitDraft, draftFromImport } from './draft.js'
 
 const ex = (o) => ({ id: 'x', n: 'test', bp: '', tg: '', eq: '', ...o })
 
@@ -29,20 +29,21 @@ describe('matchesExerciseQuery — null safety', () => {
 })
 
 describe('matchesExerciseQuery — the real application path', () => {
-  // Not a hand-built record: this is exactly what mergePlan writes into S.customEx when a
+  // Not a hand-built record: this is exactly what importing a plan file writes into S.customEx when a
   // shared plan is imported, which is the path that produced the crash.
   const bundle = {
+    opengym_plan: 1,
     routines: [{ id: 'r1', name: 'Shared', ex: [{ id: 'k1', sets: 3, reps: 10 }] }],
     customEx: [{ id: 'k1', n: 'machine chest xyz', bp: 'chest' }],
     week: {},
   }
   const merged = () => {
     const s = { routines: [], customEx: [], week: {} }
-    mergePlan(s, bundle)
+    commitDraft(s, draftFromImport(bundle))
     return s
   }
 
-  it('mergePlan writes a searchable record (tg/eq present)', () => {
+  it('a plan-file import writes a searchable record (tg/eq present)', () => {
     const c = merged().customEx[0]
     expect(c.tg).toBeDefined()
     expect(c.eq).toBeDefined()
