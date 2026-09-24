@@ -636,6 +636,7 @@ export default {
   'Review before importing': 'Revisar antes de importar',
   'Edit with AI': 'Editar con IA',
   'Save to routine': 'Guardar en la rutina',
+  'Finished exercises cannot join a superset': 'Un ejercicio terminado no puede entrar en una superserie',
   'Superset for this session': 'Superserie solo para esta sesión',
   'Removed from the superset for this session': 'Quitado de la superserie solo para esta sesión',
   'Pick the exercises to do back-to-back. Only this session changes.': 'Elige los ejercicios que harás seguidos. Solo cambia esta sesión.',

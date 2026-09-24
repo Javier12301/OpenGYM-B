@@ -1390,7 +1390,8 @@ function SupersetEdit({ entryIdx, close }) {
   const st = useStore(s => s.S)
   const A = st.active
   const entry = A && A.entries[entryIdx]
-  const [sel, setSel] = useState(() => new Set(A ? unitOf(supersetUnits(A.entries), entryIdx) : []))
+  const [sel, setSel] = useState(() => new Set(A ? unitOf(supersetUnits(A.entries), entryIdx)
+    .filter(i => !A.entries[i].sets.every(s => s.done) || !A.entries[i].sets.length) : []))
   useEffect(() => { if (!entry) close() }, [!entry])
   if (!entry) return null
   const finished = e => e.sets.length > 0 && e.sets.every(s => s.done)
@@ -1399,8 +1400,10 @@ function SupersetEdit({ entryIdx, close }) {
   const offerSave = msg => ui().toast(msg, routine && A.entries.some(e => e.slotKey) ? { label: t('Save to routine'), onClick: saveToRoutine } : null)
   const group = () => {
     close()
-    update(s => { regroupEntries(s.active, [...sel]) })
-    offerSave(t('Superset for this session'))
+    let ok = false
+    update(s => { ok = regroupEntries(s.active, [...sel]) })
+    if (ok) offerSave(t('Superset for this session'))
+    else toast(t('Finished exercises cannot join a superset'))
   }
   const split = () => {
     close()
@@ -1524,7 +1527,8 @@ export function beginWorkout(routineId, bw, opts) {
   // kept on the entry purely so the workout can explain the number it chose.
   const entries = list.map(cfg => {
     const plan = nextPrescription(st, cfg, r)
-    return { id: cfg.id, sg: cfg.sg, ...(cfg.key ? { slotKey: cfg.key } : {}), target: { ...cfg }, plan, sets: applyPrescription(buildSets(st, cfg), plan, cfg) }
+    const { key, ...target } = cfg
+    return { id: cfg.id, sg: cfg.sg, ...(key ? { slotKey: key } : {}), target, plan, sets: applyPrescription(buildSets(st, cfg), plan, cfg) }
   })
   update(s => {
     s.active = { id: uid(), d: todayISO(), start: Date.now(), routineId, name: (opts && opts.name) || (r ? r.name : t('Freestyle')), bw: bw || null, cur: 0, entries }

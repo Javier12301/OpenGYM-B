@@ -29,8 +29,19 @@ export function migratePlans(S) {
   // Every routine exercise gets a stable `key`, the identity of that slot in the routine. An
   // exercise can appear twice in one routine, so its id cannot say which of the two a workout
   // entry came from; the key can. Additive: nothing reads a missing key as anything but "new".
-  ;(Array.isArray(S.routines) ? S.routines : []).forEach(r => (r && Array.isArray(r.ex) ? r.ex : [])
-    .forEach(e => { if (e && typeof e === 'object' && !e.key) e.key = uid() }))
+  // Derived from the routine and position rather than random, so a copy synced back by a build that
+  // does not know about keys (and drops them) gets the same keys again.
+  ;(Array.isArray(S.routines) ? S.routines : []).forEach(r => {
+    const ex = r && Array.isArray(r.ex) ? r.ex : []
+    const taken = new Set(ex.map(e => e && e.key).filter(Boolean))
+    ex.forEach((e, i) => {
+      if (!e || typeof e !== 'object' || e.key) return
+      let k = 'k-' + r.id + '-' + i
+      if (taken.has(k)) k = uid()
+      taken.add(k)
+      e.key = k
+    })
+  })
   if (list(S).length) {
     // Already migrated. Only repair a dangling pointer, which is cheaper than letting every
     // reader downstream cope with one.

@@ -82,3 +82,27 @@ describe('slot keys', () => {
     expect(S.routines[0].ex.map(e => e.key)).toEqual(keys)
   })
 })
+
+describe('F6 review fixes', () => {
+  it('pulling one member into a new pair does not cut its old group in two', () => {
+    const a = { cur: 0, entries: [...['a', 'b', 'c', 'd', 'e'].map(id => entry(id, null, undefined, { sg: 'old' })), entry('x')] }
+    regroupEntries(a, [2, 5])
+    expect(ids(a)).toEqual(['a', 'b', 'd', 'e', 'c', 'x'])
+    expect(groups(a).slice(0, 4)).toEqual(['old', 'old', 'old', 'old'])
+    expect(a.entries[4].sg).toBe(a.entries[5].sg)
+  })
+  it('a saved superset stays together around a slot the workout did not have', () => {
+    const routine = { ex: [{ id: 'A', key: 'a' }, { id: 'B', key: 'b' }, { id: 'C', key: 'c' }] }
+    const res = saveStructure(routine, [entry('A', 'a', undefined, { sg: 'live' }), entry('C', 'c', undefined, { sg: 'live' })])
+    expect(routine.ex.map(e => e.key)).toEqual(['a', 'c', 'b'])
+    expect(routine.ex[0].sg).toBeTruthy()
+    expect(routine.ex[0].sg).toBe(routine.ex[1].sg)
+    expect(res.saved).toBe(2)
+  })
+  it('keys an unkeyed slot the same way twice, so a copy synced without keys maps again', () => {
+    const mk = () => ({ routines: [{ id: 'r', ex: [{ id: 'a' }, { id: 'b' }] }] })
+    const s1 = mk(), s2 = mk()
+    migratePlans(s1); migratePlans(s2)
+    expect(s2.routines[0].ex.map(e => e.key)).toEqual(s1.routines[0].ex.map(e => e.key))
+  })
+})

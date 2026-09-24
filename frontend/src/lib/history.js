@@ -399,10 +399,21 @@ export function unitOf(units, idx) { return units.find(u => u.includes(idx)) || 
    (call inside store.update) and return false when they refuse. */
 
 const finished = e => e.sets.length > 0 && e.sets.every(s => s.done)
+// One sg per run of entries: when a move leaves a group in two runs, the later run is relabelled.
+function splitRuns(ex) {
+  const seen = new Set()
+  supersetUnits(ex).forEach(u => {
+    const sg = ex[u[0]].sg
+    if (!sg || u.length < 2) return
+    if (seen.has(sg)) { const n = 'sg' + uid(); u.forEach(i => { ex[i].sg = n }) }
+    seen.add(sg)
+  })
+}
 const keepCur = (active, move) => {
   const at = active.entries[active.cur]
   move()
   cleanupSg(active.entries)
+  splitRuns(active.entries)
   const i = active.entries.indexOf(at)
   active.cur = i >= 0 ? i : 0
 }
@@ -415,10 +426,15 @@ export function regroupEntries(active, indices) {
   if (idx.length < 2 || idx.some(i => finished(es[i]))) return false
   keepCur(active, () => {
     const chosen = idx.map(i => es[i])
+    const old = es[idx[0]].sg
     const sg = 'sg' + uid()
     chosen.forEach(e => { e.sg = sg })
     const rest = es.filter(e => !chosen.includes(e))
-    const at = rest.indexOf(es[idx[0] - 1]) + 1   // right after whatever preceded the first one
+    // Right after whatever preceded the first one - or, when that one came out of a superset,
+    // after what is left of it, so the old group is not cut in two.
+    const before = rest.indexOf(es[idx[0] - 1])
+    const tail = old ? rest.reduce((n, e, k) => (e.sg === old && k >= before ? k : n), before) : before
+    const at = tail + 1
     active.entries = [...rest.slice(0, at), ...chosen, ...rest.slice(at)]
   })
   return true
@@ -453,15 +469,31 @@ export function saveStructure(routine, entries) {
     if (slot) { seen.add(e.slotKey); mapped.push({ e, slot }) }
     else if (!e.slotKey || !seen.has(e.slotKey)) missing.push(e)
   })
-  // The mapped slots take the positions they already held, in the workout's order; any slot the
-  // workout did not have stays where it is.
-  const at = mapped.map(m => ex.indexOf(m.slot)).sort((a, b) => a - b)
   const ids = {}
-  mapped.forEach((m, k) => {
+  mapped.forEach(m => {
     if (m.e.sg) m.slot.sg = ids[m.e.sg] ??= 'sg' + uid()
     else delete m.slot.sg
-    ex[at[k]] = m.slot
   })
+  // The mapped slots in the workout's order. A slot the workout did not have follows the mapped
+  // slot it used to follow - after that slot's whole superset, so no group is cut in two.
+  const order = mapped.map(m => m.slot)
+  const after = new Map(), lead = []
+  let anchor = null
+  ex.forEach(s => {
+    if (order.includes(s)) anchor = s
+    else if (anchor) after.set(anchor, [...(after.get(anchor) || []), s])
+    else lead.push(s)
+  })
+  const out = [...lead]
+  let carry = []
+  order.forEach((s, i) => {
+    out.push(s)
+    carry = carry.concat(after.get(s) || [])
+    const next = order[i + 1]
+    if (!(s.sg && next && next.sg === s.sg)) { out.push(...carry); carry = [] }
+  })
+  out.push(...carry)
+  ex.splice(0, ex.length, ...out)
   cleanupSg(ex)
   return { saved: mapped.length, missing }
 }
