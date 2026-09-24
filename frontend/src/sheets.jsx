@@ -3,7 +3,7 @@ import { useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
 import { EXDB, EXIDX, BODYPARTS, isCardio, isBodyweightEq, allExercises, equipmentOf, exOr } from './lib/exercises.js'
 import { fmtDate, fmtNum, fmtVol, fmtDur, durPart, todayISO, uid, exCount, DAYN, MONTHS_LONG, ACCENTS } from './lib/format.js'
-import { lastEntryFor, bestWeightFor, buildSets, effectiveRoutineId, workoutVolume, setsDone, setsDoneActive, lastBW, supersetUnits, unitOf, setLabel, defaultConfig, cleanupSg, modeOf, hasSetPlan, planRows, effortOf, isBw, isPerSide, sideReps, setTypeOf, setResultOf, countsForPR, prsForEntry } from './lib/history.js'
+import { lastEntryFor, bestWeightFor, buildSets, effectiveRoutineId, workoutVolume, setsDone, setsDoneActive, lastBW, supersetUnits, unitOf, regroupEntries, ungroupEntry, saveStructure, setLabel, defaultConfig, cleanupSg, modeOf, hasSetPlan, planRows, effortOf, isBw, isPerSide, sideReps, setTypeOf, setResultOf, countsForPR, prsForEntry } from './lib/history.js'
 import { beep, vibrate } from './lib/sound.js'
 import { t, instrFor, getLang, INSTR_LANGS } from './lib/i18n.js'
 import { nav } from './lib/nav.js'
@@ -1338,6 +1338,8 @@ function SwapExercise({ entryIdx, close }) {
       const fresh = {
         id: ex.id,
         sg: e.sg,
+        // Still the same slot of the routine, whatever is being done in it.
+        ...(e.slotKey ? { slotKey: e.slotKey } : {}),
         plannedId: e.plannedId || e.id,
         substituted: true,
         target: { ...(e.target || {}), id: undefined },
@@ -1380,6 +1382,66 @@ function SwapExercise({ entryIdx, close }) {
   </>
 }
 export const swapExerciseSheet = entryIdx => ui().openSheet(close => <SwapExercise entryIdx={entryIdx} close={close} />)
+
+// Superset exercises that were planned apart (or split ones that were planned together) while
+// the session is running. Only this session changes; the routine changes only through the
+// explicit "Save to routine" on the toast that follows.
+function SupersetEdit({ entryIdx, close }) {
+  const st = useStore(s => s.S)
+  const A = st.active
+  const entry = A && A.entries[entryIdx]
+  const [sel, setSel] = useState(() => new Set(A ? unitOf(supersetUnits(A.entries), entryIdx) : []))
+  useEffect(() => { if (!entry) close() }, [!entry])
+  if (!entry) return null
+  const finished = e => e.sets.length > 0 && e.sets.every(s => s.done)
+  const toggle = i => setSel(s => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })
+  const routine = st.routines.find(r => r.id === A.routineId)
+  const offerSave = msg => ui().toast(msg, routine && A.entries.some(e => e.slotKey) ? { label: t('Save to routine'), onClick: saveToRoutine } : null)
+  const group = () => {
+    close()
+    update(s => { regroupEntries(s.active, [...sel]) })
+    offerSave(t('Superset for this session'))
+  }
+  const split = () => {
+    close()
+    update(s => { ungroupEntry(s.active, entryIdx) })
+    offerSave(t('Removed from the superset for this session'))
+  }
+  return <>
+    <h3>{t('Superset')}</h3>
+    <div className="muted small">{t('Pick the exercises to do back-to-back. Only this session changes.')}</div>
+    <div className="list" style={{ margin: '12px 0' }}>
+      {A.entries.map((e, i) => {
+        const done = finished(e)
+        return <div key={i} className="item" data-testid="superset-pick" style={done ? { opacity: .5 } : null} onClick={() => { if (!done) toggle(i) }}>
+          <span onClick={ev => ev.stopPropagation()}><Check checked={sel.has(i)} onChange={() => { if (!done) toggle(i) }} /></span>
+          <div className="grow">
+            <div className="tt capitalize">{exOr(e.id).n}</div>
+            {done && <div className="ss">{t('Finished')}</div>}
+          </div>
+          {e.sg && <Icon name="link" className="dim" />}
+        </div>
+      })}
+    </div>
+    <Button variant="primary" icon="link" data-testid="superset-group" disabled={sel.size < 2} onClick={group}>{t('Do these back-to-back')}</Button>
+    {entry.sg && <><div style={{ height: 8 }} /><Button data-testid="superset-ungroup" onClick={split}>{t('Take this one out of the superset')}</Button></>}
+  </>
+}
+export const supersetSheet = entryIdx => ui().openSheet(close => <SupersetEdit entryIdx={entryIdx} close={close} />)
+
+function saveToRoutine() {
+  const A = S().active
+  if (!A) return
+  let res = null
+  update(s => {
+    const r = s.routines.find(x => x.id === A.routineId)
+    if (r) res = saveStructure(r, s.active.entries)
+  })
+  if (!res) return
+  toast(res.missing.length
+    ? t('Saved to the routine — {0} not in it were left out', res.missing.map(e => exOr(e.id).n).join(', '))
+    : t('Saved to the routine'))
+}
 
 // Offered once the session is over, for a substitute that was not already on the slot's list.
 // "Just for today" is the default-shaped answer: the history already records what happened, and
@@ -1462,7 +1524,7 @@ export function beginWorkout(routineId, bw, opts) {
   // kept on the entry purely so the workout can explain the number it chose.
   const entries = list.map(cfg => {
     const plan = nextPrescription(st, cfg, r)
-    return { id: cfg.id, sg: cfg.sg, target: { ...cfg }, plan, sets: applyPrescription(buildSets(st, cfg), plan, cfg) }
+    return { id: cfg.id, sg: cfg.sg, ...(cfg.key ? { slotKey: cfg.key } : {}), target: { ...cfg }, plan, sets: applyPrescription(buildSets(st, cfg), plan, cfg) }
   })
   update(s => {
     s.active = { id: uid(), d: todayISO(), start: Date.now(), routineId, name: (opts && opts.name) || (r ? r.name : t('Freestyle')), bw: bw || null, cur: 0, entries }

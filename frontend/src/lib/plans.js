@@ -26,6 +26,11 @@ const list = S => (S && Array.isArray(S.plans) ? S.plans : [])
  */
 export function migratePlans(S) {
   if (!S || typeof S !== 'object') return S
+  // Every routine exercise gets a stable `key`, the identity of that slot in the routine. An
+  // exercise can appear twice in one routine, so its id cannot say which of the two a workout
+  // entry came from; the key can. Additive: nothing reads a missing key as anything but "new".
+  ;(Array.isArray(S.routines) ? S.routines : []).forEach(r => (r && Array.isArray(r.ex) ? r.ex : [])
+    .forEach(e => { if (e && typeof e === 'object' && !e.key) e.key = uid() }))
   if (list(S).length) {
     // Already migrated. Only repair a dangling pointer, which is cheaper than letting every
     // reader downstream cope with one.

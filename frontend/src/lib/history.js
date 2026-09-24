@@ -1,5 +1,5 @@
 // Pure helpers over the state object S (ported 1:1 from the vanilla app).
-import { todayISO, isoOf, weekKey, fmtNum } from './format.js'
+import { todayISO, isoOf, weekKey, fmtNum, uid } from './format.js'
 import { isCardio, isBodyweightEq } from './exercises.js'
 import { t } from './i18n.js'
 import { is1RMRecord } from './onerm.js'
@@ -392,6 +392,79 @@ export function supersetUnits(items) {
   return units
 }
 export function unitOf(units, idx) { return units.find(u => u.includes(idx)) || [idx] }
+
+/* ----------------------- supersets during a workout -----------------------
+   These move entries and relabel `sg`; they never touch an entry's sets, so nothing already
+   logged changes owner. The pointer `cur` follows the entry it pointed at. Both mutate `active`
+   (call inside store.update) and return false when they refuse. */
+
+const finished = e => e.sets.length > 0 && e.sets.every(s => s.done)
+const keepCur = (active, move) => {
+  const at = active.entries[active.cur]
+  move()
+  cleanupSg(active.entries)
+  const i = active.entries.indexOf(at)
+  active.cur = i >= 0 ? i : 0
+}
+
+/** Put the chosen entries back-to-back as one superset, where the first of them stands. */
+export function regroupEntries(active, indices) {
+  const es = active.entries
+  const idx = [...new Set(indices)].filter(i => es[i]).sort((a, b) => a - b)
+  // A finished exercise has nothing left to do back-to-back with anything.
+  if (idx.length < 2 || idx.some(i => finished(es[i]))) return false
+  keepCur(active, () => {
+    const chosen = idx.map(i => es[i])
+    const sg = 'sg' + uid()
+    chosen.forEach(e => { e.sg = sg })
+    const rest = es.filter(e => !chosen.includes(e))
+    const at = rest.indexOf(es[idx[0] - 1]) + 1   // right after whatever preceded the first one
+    active.entries = [...rest.slice(0, at), ...chosen, ...rest.slice(at)]
+  })
+  return true
+}
+
+/** Take one entry out of its superset; the others stay together. */
+export function ungroupEntry(active, i) {
+  const es = active.entries
+  const e = es[i]
+  if (!e || !e.sg) return false
+  keepCur(active, () => {
+    const unit = unitOf(supersetUnits(es), i)
+    const last = unit[unit.length - 1]
+    delete e.sg
+    // Leaving from the middle would split the rest in two; it steps out after the group instead.
+    if (i !== last) { es.splice(i, 1); es.splice(last, 0, e) }
+  })
+  return true
+}
+
+/**
+ * Write the workout's order and supersets back onto its routine. Entries map to routine slots by
+ * `slotKey` alone — never by exercise id, which repeats. Returns the entries that could not be
+ * placed (added during the session, or whose slot is gone), so the caller can say so.
+ */
+export function saveStructure(routine, entries) {
+  const ex = routine.ex || []
+  const seen = new Set()
+  const mapped = [], missing = []
+  entries.forEach(e => {
+    const slot = e.slotKey && !seen.has(e.slotKey) ? ex.find(x => x.key === e.slotKey) : null
+    if (slot) { seen.add(e.slotKey); mapped.push({ e, slot }) }
+    else if (!e.slotKey || !seen.has(e.slotKey)) missing.push(e)
+  })
+  // The mapped slots take the positions they already held, in the workout's order; any slot the
+  // workout did not have stays where it is.
+  const at = mapped.map(m => ex.indexOf(m.slot)).sort((a, b) => a - b)
+  const ids = {}
+  mapped.forEach((m, k) => {
+    if (m.e.sg) m.slot.sg = ids[m.e.sg] ??= 'sg' + uid()
+    else delete m.slot.sg
+    ex[at[k]] = m.slot
+  })
+  cleanupSg(ex)
+  return { saved: mapped.length, missing }
+}
 
 export function streakWeeks(S) {
   if (!S.workouts.length) return 0
