@@ -1,0 +1,165 @@
+// Routine drafts: everything that arrives from outside the app (an AI's JSON, a friend's plan
+// file) becomes a draft first, and only `commitDraft` writes it into the real state.
+//
+// A draft is deliberately the same shape as `S.routines` plus a few review-only fields, so the
+// routine editor can open it as it is. The review-only fields:
+//   · routine.key / include / days — identity inside the draft, "import this one?", and the
+//     weekdays it would be scheduled on (only ever applied by an explicit destination).
+//   · ex.pending — a name the importer could not resolve. It stays WHERE IT WAS in the routine,
+//     with its sets/reps parsed, until the user picks an equivalent (the entry gets an `id` and
+//     loses `pending`), marks it to be created as their own exercise (`pending.create`), or
+//     removes it. Unresolved alternatives are `{ name }` objects inside `alternatives`.
+//
+// Two halves, kept apart on purpose: parsing never touches a state, and committing never parses.
+
+import { EXIDX } from './exercises.js'
+import { matchExercise } from './import-csv.js'
+import { esToEn, guessBodyPart } from './import-es.js'
+import { cleanupSg } from './history.js'
+import { parsePlan, llmExercise } from './plan-share.js'
+import { addPlan, weekOf } from './plans.js'
+import { uid } from './format.js'
+import { t } from './i18n.js'
+
+/* ------------------------------ parse -> draft ------------------------------ */
+
+const daysFrom = list => [...new Set((Array.isArray(list) ? list : []).map(Number)
+  .filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b)
+
+// Names -> ids, never guessed: anything matchExercise will not commit to stays a `{ name }`.
+function resolveAlternatives(list, mainId) {
+  const out = []
+  ;(Array.isArray(list) ? list : []).forEach(raw => {
+    const name = String(raw ?? '').trim()
+    if (!name) return
+    const id = matchExercise(name)
+    if (id) { if (id !== mainId && !out.includes(id)) out.push(id) }
+    else if (!out.some(a => typeof a === 'object' && a.name.toLowerCase() === name.toLowerCase())) out.push({ name })
+  })
+  return out
+}
+
+function routineDraft(r, ri, unit, targetUnit) {
+  const ex = []
+  ;(Array.isArray(r.exercises) ? r.exercises : []).forEach(e => {
+    const name = String((e && (e.name ?? e.n)) || '').trim()
+    if (!name) return
+    const id = matchExercise(name)
+    const cfg = llmExercise(e || {}, unit, targetUnit)
+    const out = id ? { id, ...cfg } : { pending: { name, raw: e }, ...cfg }
+    const label = e && e.superset != null ? String(e.superset).trim() : ''
+    if (label) out.sg = 'sg' + ri + '-' + label
+    const alts = resolveAlternatives(e && e.alternatives, id)
+    if (alts.length) out.alternatives = alts
+    ex.push(out)
+  })
+  cleanupSg(ex)
+  return { key: 'd' + ri, include: true, name: String(r.name || '').trim() || t('Imported routine'), days: daysFrom(r.days), ex }
+}
+
+/** Parse an `opengym_routine` (AI) or `opengym_plan` (app) file into a draft. Throws if it is neither. */
+export function draftFromImport(raw, targetUnit = 'kg') {
+  const data = typeof raw === 'string' ? JSON.parse(raw) : raw
+  if (data && data.opengym_routine) {
+    if (!Array.isArray(data.routines)) throw new Error(t('this isn’t an openGym routine file'))
+    const unit = data.unit === 'lb' ? 'lb' : 'kg'
+    return {
+      kind: 'routine', name: String(data.name || '').trim(), unit, customEx: [], dropped: 0,
+      routines: data.routines.filter(r => r && typeof r === 'object').map((r, ri) => routineDraft(r, ri, unit, targetUnit))
+    }
+  }
+  const plan = parsePlan(data)
+  return {
+    kind: 'plan', name: plan.name, unit: targetUnit, customEx: plan.customEx, dropped: plan.dropped,
+    routines: plan.routines.map((r, ri) => ({
+      ...r, key: 'd' + ri, include: true,
+      days: daysFrom(Object.keys(plan.week).filter(d => plan.week[d] === r.id)),
+      ex: r.ex.map(e => ({ ...e }))
+    }))
+  }
+}
+
+const isPendingAlt = a => a && typeof a === 'object'
+
+/** How many decisions are still open in the routines that will be imported. */
+export function pendingCount(draft) {
+  let n = 0
+  ;(draft.routines || []).filter(r => r.include !== false).forEach(r => (r.ex || []).forEach(e => {
+    if (e.pending && !e.pending.create) n++
+    ;(e.alternatives || []).forEach(a => { if (isPendingAlt(a) && !a.create) n++ })
+  }))
+  return n
+}
+
+/* ------------------------------ draft -> state ------------------------------ */
+
+/**
+ * Write the draft's included routines into `s` (call inside store.update) and schedule them
+ * according to `dest`. The only place a draft touches the real state.
+ *   dest.kind 'library' — routines only, no calendar is touched
+ *             'plan'    — each routine's chosen weekdays are set on the active plan; other days keep theirs
+ *             'newPlan' — a new plan scheduled from the chosen days; made active only if dest.activate
+ */
+export function commitDraft(s, draft, dest = { kind: 'library' }) {
+  s.customEx = s.customEx || []
+  s.routines = s.routines || []
+
+  // A custom exercise per distinct name, reusing one the user already has.
+  const customFor = name => {
+    const n = name.toLowerCase()
+    const same = s.customEx.find(c => (c.n || '').toLowerCase() === n)
+    if (same) return same.id
+    const id = 'c' + uid()
+    // Same shape the custom-exercise editor writes — `tg`/`eq` present so every reader,
+    // the exercise search included, can treat it like any other record.
+    s.customEx.push({ id, n, bp: guessBodyPart(esToEn(n)), tg: '', eq: 'custom', custom: true })
+    return id
+  }
+
+  // Customs carried by a plan file: reuse one with the same name + body part, else add it fresh.
+  const exIdMap = {}
+  ;(draft.customEx || []).forEach(c => {
+    const same = s.customEx.find(x => (x.n || '').toLowerCase() === (c.n || '').toLowerCase() && x.bp === c.bp)
+    if (same) { exIdMap[c.id] = same.id; return }
+    const nid = uid()
+    exIdMap[c.id] = nid
+    s.customEx.push({ id: nid, n: c.n, bp: c.bp, tg: '', eq: 'custom', custom: true, ...(c.desc ? { desc: c.desc } : {}) })
+  })
+  const known = id => !!EXIDX[id] || s.customEx.some(c => c.id === id)
+
+  const written = []
+  ;(draft.routines || []).filter(r => r.include !== false).forEach(r => {
+    const ex = []
+    ;(r.ex || []).forEach(e => {
+      const { pending, ...cfg } = e
+      let id = cfg.id ? (exIdMap[cfg.id] || cfg.id) : null
+      if (pending) id = pending.create ? customFor(pending.name) : null
+      if (!id) return
+      const out = { ...cfg, id }
+      if (Array.isArray(e.alternatives)) {
+        const alts = []
+        e.alternatives.forEach(a => {
+          const aid = isPendingAlt(a) ? (a.create ? customFor(a.name) : null) : (exIdMap[a] || a)
+          if (aid && aid !== id && known(aid) && !alts.includes(aid)) alts.push(aid)
+        })
+        if (alts.length) out.alternatives = alts; else delete out.alternatives
+      }
+      ex.push(out)
+    })
+    cleanupSg(ex)
+    const routine = { id: uid(), name: r.name || t('Imported routine'), emoji: r.emoji, ...(r.prog ? { prog: r.prog } : {}), ...(r.group ? { group: r.group } : {}), ex }
+    s.routines.push(routine)
+    written.push({ id: routine.id, days: r.days || [] })
+  })
+
+  const result = { routineIds: written.map(w => w.id) }
+  const schedule = wk => written.forEach(w => w.days.forEach(d => { wk[d] = w.id }))
+  if (dest.kind === 'plan') schedule(weekOf(s))
+  else if (dest.kind === 'newPlan') {
+    const plan = addPlan(s, dest.planName || draft.name)
+    schedule(plan.week)
+    result.planId = plan.id
+    if (dest.activate) s.activePlanId = plan.id
+  }
+  return result
+}
