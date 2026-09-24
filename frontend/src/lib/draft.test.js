@@ -256,3 +256,26 @@ describe('review findings (F1-F2)', () => {
     expect(s.customEx.map(c => c.n)).toEqual(['my run'])
   })
 })
+
+describe('final review fixes', () => {
+  it('a plan file lands in the collection chosen on review, without the sender slot keys', () => {
+    const src = state()
+    src.routines[0].group = 'Sender Folder'
+    src.routines[0].ex = [{ id: matchExercise(BENCH), sets: 3, reps: 10, key: 'sender-slot' }]
+    const bundle = buildPlanBundle(src, 'Mine')
+    bundle.routines[0].ex[0].key = 'sender-slot'   // a hand-edited or foreign file
+    const draft = draftFromImport(bundle)
+    expect(draft.group).toBe('Sender Folder')
+    draft.group = 'My Folder'
+    const s = state()
+    commitDraft(s, draft, { kind: 'library' })
+    const r = s.routines[s.routines.length - 1]
+    expect(r.group).toBe('My Folder')
+    expect(r.ex[0].key).toBeUndefined()
+  })
+  it('a custom used only as an alternative travels with the plan', () => {
+    const src = { ...state(), customEx: [{ id: 'c-alt', n: 'my alt press', bp: 'chest' }] }
+    src.routines[0].ex = [{ id: matchExercise(BENCH), sets: 3, reps: 10, alternatives: ['c-alt'] }]
+    expect(buildPlanBundle(src, 'Mine').customEx.map(c => c.id)).toEqual(['c-alt'])
+  })
+})

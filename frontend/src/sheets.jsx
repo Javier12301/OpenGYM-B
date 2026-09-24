@@ -890,6 +890,16 @@ export function cfgFromEntry(e) {
     reps: mostCommonReps(src.map(x => x.r)) || 10,
     weight: Math.max(0, ...src.map(x => x.w || 0)),
   }
+  // A session planned set by set, or one with warm-ups, is reproduced set by set: flattened, a
+  // ramp and a top set become three sets at the top weight.
+  if (mode === 'reps' && (hasSetPlan(e.target) || src.some(x => setTypeOf(x) === 'warmup'))) {
+    cfg.setPlan = src.map(x => ({ ...(setTypeOf(x) === 'warmup' ? { setType: 'warmup' } : {}), reps: x.r || cfg.reps, weight: x.w || 0 }))
+    const work = src.filter(x => setTypeOf(x) !== 'warmup')
+    if (work.length) {
+      cfg.reps = mostCommonReps(work.map(x => x.r)) || cfg.reps
+      cfg.weight = Math.max(0, ...work.map(x => x.w || 0))
+    }
+  }
   if (e.sg) cfg.sg = e.sg
   if (e.target && e.target.bodyweight) cfg.bodyweight = true
   if (e.target && e.target.side) cfg.side = true
@@ -1316,6 +1326,10 @@ export const collectionSheet = name => ui().openSheet(close => <CollectionView n
 // exercise. A per-alternative config was considered and left out: nothing yet reads it, and a
 // substitute inherits the sets/reps of the slot it fills.
 export const alternativesOf = cfg => ((cfg && cfg.alternatives) || []).filter(id => typeof id === 'string')
+// The routine slot an entry fills: by its slot key when it has one (an exercise can fill two
+// slots of the same routine), else the first slot with that exercise, as before keys existed.
+const slotFor = (routine, slotKey, exId) => (slotKey && (routine.ex || []).find(x => x.key === slotKey))
+  || (routine.ex || []).find(x => x.id === exId)
 
 function SwapExercise({ entryIdx, close }) {
   const st = useStore(s => s.S)
@@ -1325,7 +1339,7 @@ function SwapExercise({ entryIdx, close }) {
   if (!entry) return null
   const planned = entry.plannedId || entry.id
   const routine = st.routines.find(r => r.id === A.routineId)
-  const slot = routine && (routine.ex || []).find(x => x.id === planned)
+  const slot = routine && slotFor(routine, entry.slotKey, planned)
   const saved = alternativesOf(slot).filter(id => id !== entry.id)
 
   const swap = ex => {
@@ -1454,7 +1468,7 @@ function KeepAlternative({ subs, close }) {
   const keep = (sub, i) => {
     update(s => {
       const r = s.routines.find(x => x.id === sub.routineId)
-      const slot = r && (r.ex || []).find(x => x.id === sub.plannedId)
+      const slot = r && slotFor(r, sub.slotKey, sub.plannedId)
       if (!slot) return
       slot.alternatives = [...alternativesOf(slot).filter(id => id !== sub.id), sub.id]
     })
@@ -1672,7 +1686,7 @@ function doFinishWorkout() {
       id: e.id, sets: e.sets, topW: e.topW || null, target: e.target || null,
       // Provenance only. `id` stays the exercise actually performed, so nothing downstream has
       // to know about substitution to attribute the work correctly.
-      ...(e.substituted && e.plannedId ? { plannedId: e.plannedId, substituted: true } : {})
+      ...(e.substituted && e.plannedId ? { plannedId: e.plannedId, substituted: true, ...(e.slotKey ? { slotKey: e.slotKey } : {}) } : {})
     })).filter(e => e.sets.some(s => s.done)),
     prs
   }
@@ -1692,9 +1706,9 @@ function doFinishWorkout() {
   const routine = st.routines.find(r => r.id === A.routineId)
   const novel = routine ? w.entries.filter(e => {
     if (!e.substituted || !e.plannedId) return false
-    const slot = (routine.ex || []).find(x => x.id === e.plannedId)
+    const slot = slotFor(routine, e.slotKey, e.plannedId)
     return slot && !alternativesOf(slot).includes(e.id)
-  }).map(e => ({ id: e.id, plannedId: e.plannedId, routineId: routine.id })) : []
+  }).map(e => ({ id: e.id, plannedId: e.plannedId, slotKey: e.slotKey, routineId: routine.id })) : []
   ui().openSheet(close => <FinishSummary w={w} prs={prs} e1prs={e1prs}
     close={() => { close(); if (novel.length) keepAlternativeSheet(novel) }} />, { kind: 'center', locked: true })
 }

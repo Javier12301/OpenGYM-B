@@ -139,13 +139,20 @@ export function draftFromImport(raw, targetUnit = 'kg') {
   // A plan file's own custom exercises are not in the app's index until the import is committed,
   // so a cardio one would read as reps on the way through the editor. Its mode is made explicit.
   const cardioCustom = new Set(plan.customEx.filter(c => c.bp === 'cardio').map(c => c.id))
+  // One collection for the import, shown and editable on the review screen: the sender's when all
+  // their routines shared one, else the plan's name.
+  const groups = [...new Set(plan.routines.map(r => (r.group || '').trim()))]
   return {
-    kind: 'plan', name: plan.name, group: plan.name, unit: targetUnit, customEx: plan.customEx, dropped: plan.dropped,
-    routines: plan.routines.map((r, ri) => ({
-      ...r, key: 'd' + ri, include: true,
-      days: daysFrom(Object.keys(plan.week).filter(d => plan.week[d] === r.id)),
-      ex: r.ex.map(e => conv(cardioCustom.has(e.id) && !e.mode ? { ...e, mode: 'cardio' } : { ...e }))
-    }))
+    kind: 'plan', name: plan.name, group: groups.length === 1 && groups[0] ? groups[0] : plan.name, unit: targetUnit, customEx: plan.customEx, dropped: plan.dropped,
+    routines: plan.routines.map((r, ri) => {
+      const { group, ...rest } = r
+      return {
+        ...rest, key: 'd' + ri, include: true,
+        days: daysFrom(Object.keys(plan.week).filter(d => plan.week[d] === r.id)),
+        // Slot keys belong to whoever owns the routine; the recipient's are made on their side.
+        ex: r.ex.map(({ key, ...e }) => conv(cardioCustom.has(e.id) && !e.mode ? { ...e, mode: 'cardio' } : e))
+      }
+    })
   }
 }
 
@@ -183,7 +190,7 @@ export function routineToLlm(routine, unit = 'kg') {
       if (e.reps != null) Object.assign(o, repsToLlm(e.reps, e.repsMin))
       if (e.weight != null) o.weight = e.weight
     }
-    if (e.sg) o.superset = labels[e.sg] ??= LETTERS[Object.keys(labels).length % LETTERS.length]
+    if (e.sg) o.superset = labels[e.sg] ??= (n => LETTERS[n % 26] + (n >= 26 ? Math.floor(n / 26) : ''))(Object.keys(labels).length)
     if (Array.isArray(e.alternatives) && e.alternatives.length) o.alternatives = e.alternatives.map(a => (EXIDX[a] || {}).n || a)
     OPTIONALS.forEach(k => { if (e[k] != null) o[k] = e[k] })
     return o
