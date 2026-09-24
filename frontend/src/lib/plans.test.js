@@ -276,6 +276,11 @@ describe('collections', () => {
 })
 
 describe('scheduleRoutines', () => {
+  it('moves a listed routine off the days it is no longer given', () => {
+    const S = { routines: [], plans: [{ id: 'p', name: 'P', week: { 1: 'a', 2: 'b' } }], activePlanId: 'p' }
+    scheduleRoutines(S, 'p', { a: [2] })
+    expect(S.plans[0].week).toEqual({ 2: 'a' })
+  })
   it('sets only the listed weekdays on the chosen plan, without duplicating routines', () => {
     const S = legacyState()
     migratePlans(S)
@@ -286,6 +291,6 @@ describe('scheduleRoutines', () => {
     expect(S.plans[0].week).toEqual(before)
     expect(S.routines).toHaveLength(2)
     scheduleRoutines(S, other.id, { 'r-musc': [1] })
-    expect(other.week).toEqual({ 1: 'r-musc', 3: 'r-hip', 5: 'r-musc' })
+    expect(other.week).toEqual({ 1: 'r-musc', 3: 'r-hip' })
   })
 })

@@ -577,7 +577,11 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
   const ranged = c.repsMin > 0 && c.repsMin < (c.reps || 0)
   const repsFrom = c.repsMin || Math.max(1, (c.reps || 10) - 2)
   // Keep whatever the other mode already had (sets, weight) and fill only what is missing.
-  const setMode = m => setC(x => ({ ...defaultConfig(ex.id, m), ...x, mode: m }))
+  // Leaving reps leaves the per-set plan behind the same way switching it off does.
+  const setMode = m => setC(x => {
+    const y = m !== 'reps' && x.setPlan ? { ...x, setPlan: undefined, sets: Math.max(1, x.setPlan.filter(r => r.setType !== 'warmup').length || x.sets || 1) } : x
+    return { ...defaultConfig(ex.id, m), ...y, mode: m }
+  })
   const save = () => {
     close()
     const sets = Math.max(1, Math.round(c.sets) || (cardio ? 1 : 3))

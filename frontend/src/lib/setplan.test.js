@@ -199,3 +199,41 @@ describe('display and import', () => {
     expect(ex).not.toHaveProperty('setPlan')
   })
 })
+
+describe('review fixes (F3-F4)', () => {
+  const done = (sets) => sets.map(s => ({ ...s, done: true }))
+  it('a flat session does not flatten a newly planned top set and back-offs', () => {
+    const S = state()
+    S.workouts = [{ d: '2026-01-01', entries: [{ id: ID, target: { id: ID, mode: 'reps', sets: 3, reps: 8, weight: 60 }, sets: done([{ w: 60, r: 8 }, { w: 60, r: 8 }, { w: 60, r: 8 }]) }] }]
+    const plan = { ...cfg, setPlan: [{ setType: 'warmup', reps: 12, weight: 20 }, { reps: 6, weight: 70 }, { reps: 12, weight: 60 }] }
+    expect(history.buildSets(S, plan).map(s => s.w)).toEqual([20, 70, 60])
+  })
+  it('a row with only repsMin keeps the base top', () => {
+    expect(history.planRows({ id: ID, mode: 'reps', reps: 12, repsMin: 8, weight: 50, setPlan: [{ repsMin: 6 }] }))
+      .toEqual([{ setType: 'working', reps: 12, repsMin: 6, weight: 50 }])
+  })
+  it('bodyweight per-set plans apply the rep step to every working set', () => {
+    const bw = { id: ID, mode: 'reps', sets: 2, reps: 10, weight: 0, setPlan: [{ reps: 10 }, { reps: 8 }] }
+    const S = state()
+    S.workouts = [{ d: '2026-01-01', entries: [{ id: ID, target: bw, sets: done([{ w: 0, r: 10 }, { w: 0, r: 8 }]) }] }]
+    const p = nextPrescription(S, bw, { prog: 'linear' })
+    expect(p.kind).toBe('up')
+    expect(applyPrescription(history.buildSets(S, bw), p, bw).map(s => s.r)).toEqual([11, 9])
+  })
+  it('greyskull judges the double jump against the final working row', () => {
+    const g = { id: ID, mode: 'reps', sets: 2, reps: 8, weight: 70, prog: 'greyskull', setPlan: [{ reps: 8 }, { reps: 12 }] }
+    const S = state()
+    S.workouts = [{ d: '2026-01-01', entries: [{ id: ID, target: g, sets: done([{ w: 70, r: 8 }, { w: 70, r: 16 }]) }] }]
+    expect(readSession(S.workouts[0].entries[0]).goal).toBe(12)
+  })
+  it('plan files carry their unit and loads convert on import', () => {
+    const S = { ...state(), routines: [{ id: 'r1', name: 'A', ex: [{ ...cfg }] }] }
+    const bundle = buildPlanBundle(S, 'P')
+    expect(bundle.unit).toBe('kg')
+    const e = draftFromImport(bundle, 'lb').routines[0].ex[0]
+    expect(e.weight).toBeCloseTo(154.3, 1)
+    expect(e.setPlan[0].weight).toBeCloseTo(44.1, 1)
+    const legacy = { ...bundle }; delete legacy.unit
+    expect(draftFromImport(legacy, 'lb').routines[0].ex[0].weight).toBe(70)
+  })
+})

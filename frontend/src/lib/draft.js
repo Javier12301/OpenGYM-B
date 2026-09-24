@@ -47,7 +47,8 @@ function setRow(raw, unit, targetUnit) {
   const top = n(r.repsMax ?? r.reps), lo = n(r.repsMin)
   const row = {}
   if (r.warmup === true || r.setType === 'warmup') row.setType = 'warmup'
-  if (top || lo) { row.reps = top || lo; if (lo && lo < row.reps) row.repsMin = lo }
+  if (top) { row.reps = top; if (lo && lo < top) row.repsMin = lo }
+  else if (lo) row.repsMin = lo
   if (r.weight != null && Number.isFinite(Number(r.weight)) && Number(r.weight) >= 0) row.weight = convWeight(Number(r.weight), unit, targetUnit)
   return row
 }
@@ -103,6 +104,16 @@ export function draftFromImport(raw, targetUnit = 'kg') {
     }
   }
   const plan = parsePlan(data)
+  // Loads are in the exporter's unit. Files from before it was recorded have no unit and are
+  // taken as they are, which is what importing them always did.
+  const from = data.unit === 'lb' || data.unit === 'kg' ? data.unit : targetUnit
+  const conv = e => {
+    if (from === targetUnit) return e
+    const o = { ...e }
+    if (o.weight) o.weight = convWeight(o.weight, from, targetUnit)
+    if (Array.isArray(o.setPlan)) o.setPlan = o.setPlan.map(r => (r && r.weight ? { ...r, weight: convWeight(r.weight, from, targetUnit) } : r))
+    return o
+  }
   // A plan file's own custom exercises are not in the app's index until the import is committed,
   // so a cardio one would read as reps on the way through the editor. Its mode is made explicit.
   const cardioCustom = new Set(plan.customEx.filter(c => c.bp === 'cardio').map(c => c.id))
@@ -111,7 +122,7 @@ export function draftFromImport(raw, targetUnit = 'kg') {
     routines: plan.routines.map((r, ri) => ({
       ...r, key: 'd' + ri, include: true,
       days: daysFrom(Object.keys(plan.week).filter(d => plan.week[d] === r.id)),
-      ex: r.ex.map(e => (cardioCustom.has(e.id) && !e.mode ? { ...e, mode: 'cardio' } : { ...e }))
+      ex: r.ex.map(e => conv(cardioCustom.has(e.id) && !e.mode ? { ...e, mode: 'cardio' } : { ...e }))
     }))
   }
 }

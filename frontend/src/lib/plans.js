@@ -105,13 +105,15 @@ export function syncLegacyWeek(S) {
 }
 
 /**
- * Schedule routines on a plan's week: `assign` maps routineId -> weekdays. Only the listed
- * weekdays change; every other day keeps what it had. Used by imports and by collections, so
+ * Schedule routines on a plan's week: `assign` maps routineId -> weekdays, and each listed
+ * routine ends up on exactly those days (a day it held and is no longer given is cleared).
+ * Days of routines not listed keep what they had. Used by imports and by collections, so
  * "add these routines to a plan" means one thing everywhere.
  */
 export function scheduleRoutines(S, planId, assign) {
   const p = list(S).find(x => x && x.id === planId)
   const wk = p ? (p.week = p.week || {}) : weekOf(S)
+  Object.keys(assign || {}).forEach(id => Object.keys(wk).forEach(d => { if (wk[d] === id) delete wk[d] }))
   Object.entries(assign || {}).forEach(([id, days]) => (days || []).forEach(d => { wk[d] = id }))
   return S
 }

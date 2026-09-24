@@ -124,7 +124,9 @@ export function readSession(entry, fallback) {
       ok: goal > 0 && enough && held.length > 0 && held.every(h => h >= goal)
     }
   }
-  const goal = target.reps || (goals && goals[0]) || 0
+  // With a per-set plan the goal is the final working row's: that is the set Greyskull takes to
+  // failure, and the one a bodyweight rep step is measured from (see applyPrescription).
+  const goal = (goals && goals[goals.length - 1]) || target.reps || 0
   const reps = sets.map(s => val(s, 'r'))
   return {
     mode, goal, reps,
@@ -202,7 +204,8 @@ export function nextPrescription(S, cfg, routine) {
     // A ceiling turns "+1 rep forever" into a plan (issue #33). Past the top of the range the
     // reps go back to the bottom and a set is added instead, which is how bodyweight work
     // actually progresses once a set of 30 push-ups stops being a strength stimulus.
-    const top = cfg.repsMax > 0 ? cfg.repsMax : 0
+    // A per-set plan owns its set count, so it has no "add a set" step to take.
+    const top = cfg.repsMax > 0 && !hasSetPlan(cfg) ? cfg.repsMax : 0
     if (top > 0 && goal >= top) {
       const sets = Math.max(1, cfg.sets || last.count || 1) + 1
       const bottom = Math.max(1, Math.min(cfg.reps || top, top))
@@ -262,15 +265,20 @@ export function applyPrescription(sets, p, cfg) {
   const open = s => !s.done && setTypeOf(s) !== 'warmup'
   // A per-set plan moves as a whole — the new weight lands on its heaviest working set and every
   // other working set keeps its distance from it, so a top set and its back-offs stay a top set
-  // and back-offs. Its rows own their reps and their count, so the policy does not rewrite those.
-  // ponytail: per-set plans progress by weight only; per-row rep targets are not re-aimed.
+  // and back-offs. Its rows own their count and, on loaded work, their reps. Bodyweight work has
+  // no weight to move, so there the rep step lands on every working set alike, measured from the
+  // final working row (the goal readSession judged).
+  // ponytail: loaded per-set plans progress by weight only; per-row rep targets are not re-aimed.
   const perSet = hasSetPlan(cfg)
   const top = Math.max(0, ...sets.filter(open).map(s => s.w || 0))
+  const rows = perSet ? planRows(cfg).filter(r => r.setType === 'working') : []
+  const bwStep = perSet && p.reps != null && !(p.weight > 0) && rows.length ? p.reps - rows[rows.length - 1].reps : 0
   const out = sets.map(s => {
     if (!open(s)) return s
     const o = { ...s }
     if (p.weight != null) o.w = perSet ? Math.max(0, Math.round((p.weight + (s.w || 0) - top) * 100) / 100) : p.weight
     if (p.reps != null && !perSet) o.r = p.reps
+    else if (bwStep) o.r = Math.max(1, (s.r || 0) + bwStep)
     if (p.sec != null) o.sec = p.sec
     return o
   })

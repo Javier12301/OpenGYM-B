@@ -216,7 +216,8 @@ export function planRows(cfg) {
   return c.setPlan.map(row => {
     const r = row || {}
     const own = r.reps > 0 || r.repsMin > 0
-    const reps = own ? (r.reps > 0 ? r.reps : r.repsMin) : base.reps
+    // A row that only moves the bottom of the range keeps the exercise's top.
+    const reps = own ? (r.reps > 0 ? r.reps : Math.max(r.repsMin, base.reps || 0)) : base.reps
     return {
       setType: r.setType === 'warmup' ? 'warmup' : 'working',
       ...(own ? pair(reps, r.repsMin) : pair(reps, base.repsMin)),
@@ -330,9 +331,13 @@ export function buildSets(S, cfg) {
   // already leaves them out. Last session's set at the same position carries over only when it
   // was the same kind of set; the "top weight" memory (exWeights) is one number and would flatten
   // a top set and its back-offs into one, so it is not consulted here.
+  // What was logged is only a better start than the plan when it was logged against that same
+  // row — after a flat session, or once a row is re-planned, the row itself is the start.
+  const was = last && last.target && hasSetPlan(last.target) ? planRows(last.target) : []
   if (hasSetPlan(cfg)) return planRows(cfg).map((row, i) => {
     const prev = last && last.sets[i]
-    const carry = prev && prev.r > 0 && setTypeOf(prev) === row.setType ? prev : null
+    const same = was[i] && was[i].setType === row.setType && was[i].reps === row.reps && was[i].repsMin === row.repsMin && was[i].weight === row.weight
+    const carry = same && prev && prev.r > 0 && setTypeOf(prev) === row.setType ? prev : null
     const s = { w: carry ? carry.w : row.weight, r: carry ? carry.r : row.reps, done: false }
     if (row.setType === 'warmup') s.setType = 'warmup'
     return s
