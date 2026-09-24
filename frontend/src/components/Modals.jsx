@@ -79,6 +79,44 @@ export default function Modals() {
     }
   }, [sheets.length > 0])
 
+  // Escape dismisses the top sheet, the same way the backdrop, the swipe and the Android back
+  // button already do — `closeTop` is the one place that decides, so a `locked` sheet still
+  // refuses. There was no key handler at all before this: on a desktop browser the only way
+  // out of a sheet was to find its button.
+  useEffect(() => {
+    if (!sheets.length) return
+    const onKey = e => { if (e.key === 'Escape') useUI.getState().closeTop() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [sheets.length > 0])
+
+  // Lift the sheet above the on-screen keyboard.
+  //
+  // `#modal-root` is fixed to the LAYOUT viewport, which the keyboard does not shrink — so a
+  // sheet anchored to the bottom sat underneath the keys, and opening one to type a plan name
+  // looked like nothing had happened at all. `visualViewport` is the only thing that reports
+  // where the keyboard actually is, and it works the same in a browser and in the Android
+  // WebView, which the viewport meta tag and the manifest's soft-input mode do not.
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!sheets.length || !vv) return
+    const root = document.getElementById('modal-root')
+    const apply = () => {
+      // What the keyboard covers: the gap between the bottom of the visual viewport and the
+      // bottom of the layout viewport. 0 whenever no keyboard is up.
+      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
+      if (root) root.style.setProperty('--kb', kb + 'px')
+    }
+    apply()
+    vv.addEventListener('resize', apply)
+    vv.addEventListener('scroll', apply)
+    return () => {
+      vv.removeEventListener('resize', apply)
+      vv.removeEventListener('scroll', apply)
+      if (root) root.style.removeProperty('--kb')
+    }
+  }, [sheets.length > 0])
+
   if (!sheets.length) return null
   return (
     <div id="modal-root" className="open">

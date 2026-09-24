@@ -7,12 +7,13 @@ import { MOBILE, nativeLoad, nativeSave, syncReminder } from '../lib/mobile.js'
 import { supabase, supabaseConfigured, getSession, supabaseSignOut } from '../lib/supabase.js'
 import { syncWithSupabase, scheduleSync } from '../lib/sync.js'
 import { setDirty } from '../lib/db.js'
+import { migratePlans, syncLegacyWeek } from '../lib/plans.js'
 
 const KEY = 'gym_state_v1'
 export const DEF = {
   unit: 'kg', restSec: 90, sound: true, keepAwake: true, lang: 'en',
   theme: 'dark', accent: 'lime', body: 'male', targetW: null,
-  bodyweight: [], routines: [], week: {}, dayPlan: {},
+  bodyweight: [], routines: [], week: {}, dayPlan: {}, plans: [], activePlanId: null,
   exWeights: {}, workouts: [], active: null, customEx: [], gifSize: 'full',
   reminder: { on: false, time: '08:00', tz: null }, effort: null
 }
@@ -21,9 +22,13 @@ const clone = o => JSON.parse(JSON.stringify(o))
 function loadState() {
   try {
     const raw = localStorage.getItem(KEY)
-    if (raw) return Object.assign(clone(DEF), JSON.parse(raw))
+    // Every entry point into a state object goes through the plan migration, not just this
+    // one: a state can also arrive from the server, from the native mirror or from a restored
+    // backup, and each of those can predate plans. It is idempotent, so running it on all of
+    // them costs nothing and missing one would leave a state with no schedule to resolve.
+    if (raw) return migratePlans(Object.assign(clone(DEF), JSON.parse(raw)))
   } catch (e) { /* ignore */ }
-  return clone(DEF)
+  return migratePlans(clone(DEF))
 }
 
 const hasData = st => !!((st.workouts || []).length || (st.routines || []).length || (st.bodyweight || []).length)
@@ -40,6 +45,8 @@ export const useStore = create((set, get) => {
   }
 
   const persist = (S, push = true) => {
+    migratePlans(S)
+    syncLegacyWeek(S)
     S._ts = Date.now()
     registerCustom(S.customEx)
     localStorage.setItem(KEY, JSON.stringify(S))

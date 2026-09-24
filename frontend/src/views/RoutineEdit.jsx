@@ -101,7 +101,9 @@ export default function RoutineEdit() {
       onConfirm: () => {
         update(s => {
           s.routines = s.routines.filter(x => x.id !== id)
-          Object.keys(s.week).forEach(k => { if (s.week[k] === id) delete s.week[k] })
+          // Unschedule it from every plan, not only the active one: a deleted routine cannot
+          // stay on another program's calendar as a dangling id.
+          ;[...(s.plans || []), s].forEach(p => Object.keys(p.week || {}).forEach(k => { if (p.week[k] === id) delete p.week[k] }))
           Object.keys(s.dayPlan).forEach(k => { if (s.dayPlan[k] === id) delete s.dayPlan[k] })
         })
         nav('/plan')

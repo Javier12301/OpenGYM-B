@@ -1,3 +1,5 @@
+import { countsForPR } from './history.js'
+
 // Estimated one-rep max (issue #18).
 //
 // Deliberately knows nothing about the exercise database: an estimate needs a weight AND a
@@ -44,7 +46,9 @@ export function estimate1RM(w, r, formula = DEFAULT_FORMULA) {
 export function bestSetOf(entry, formula = DEFAULT_FORMULA) {
   let best = null
   ;(entry?.sets || []).forEach(s => {
-    if (!s.done) return
+    // Same eligibility as a weight PR: a warm-up, a failed set or a mis-executed one is not
+    // a performance, so it cannot set an estimated record either.
+    if (!s.done || !countsForPR(s)) return
     const est = estimate1RM(s.w, s.r, formula)
     if (est !== null && (!best || est > best.est)) best = { est, w: Number(s.w), r: Math.round(Number(s.r)) }
   })

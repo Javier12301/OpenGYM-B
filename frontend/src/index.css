@@ -654,10 +654,13 @@ h4.sec{
   touch-action:none;overscroll-behavior:none;
 }
 .sheet{
-  position:absolute;left:0;right:0;bottom:0;background:var(--bg-el);
+  /* --kb is what the on-screen keyboard covers, measured from visualViewport in Modals.jsx.
+     0 when no keyboard is up, so this is a no-op everywhere else. The safe-area padding is
+     dropped while the keyboard is open: the navigation bar is behind the keys. */
+  position:absolute;left:0;right:0;bottom:var(--kb,0px);background:var(--bg-el);
   border-radius:var(--r-xl) var(--r-xl) 0 0;
   padding:8px 18px calc(20px + var(--sab));
-  max-height:90vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  max-height:calc(90vh - var(--kb,0px));overflow-y:auto;-webkit-overflow-scrolling:touch;
   animation:sheetup .34s var(--ease);
   overscroll-behavior:contain;touch-action:pan-y;will-change:transform;
 }
@@ -930,3 +933,43 @@ h4.sec{
   .exmedia img{height:380px}
   .hm-wrap{display:flex;flex-direction:column;align-items:center}
 }
+
+/* ---- active workout: horizontal exercise jump-bar ---- */
+.exnav {
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  margin: 0 -16px 10px; padding: 2px 16px 8px;
+  position: sticky; top: 0; z-index: 5;
+  background: var(--bg); -webkit-overflow-scrolling: touch;
+}
+.exnav::-webkit-scrollbar { display: none; }
+.exnav-i {
+  display: flex; align-items: center; gap: 5px; flex: none;
+  max-width: 46vw; padding: 6px 11px; border-radius: 999px;
+  border: 1px solid var(--sep); background: var(--surface-2); color: var(--label-3);
+  font: inherit; font-size: .8rem; line-height: 1.2; cursor: pointer;
+  text-transform: capitalize; white-space: nowrap;
+}
+.exnav-n { overflow: hidden; text-overflow: ellipsis; }
+.exnav-m { display: flex; flex: none; font-size: .7rem; }
+.exnav-i:empty, .exnav-m:empty { display: none; }
+.exnav-i.done { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 35%, transparent); }
+.exnav-i.part { color: var(--orange); border-color: color-mix(in srgb, var(--orange) 35%, transparent); }
+.exnav-i.ss { border-style: dashed; }
+.exnav-i.cur {
+  color: var(--bg); background: var(--acc); border-color: var(--acc); font-weight: 600;
+}
+
+/* ---- set classification marker (the set number doubles as the control) ---- */
+/* Only the button chrome is reset here. Width, background and colour stay with `.n` above:
+   setting them again cost the row its 24px circle (the button stretched and pushed every
+   stepper off-screen) and killed the filled circle that marks a set as done. */
+.setrow .n-cls { border: 0; padding: 0; font: inherit; cursor: pointer; }
+.setrow .n-cls.warmup  { background: color-mix(in srgb, var(--orange) 22%, var(--surface-2)); color: var(--orange); font-weight: 700; }
+.setrow .n-cls.failed  { background: color-mix(in srgb, var(--yellow) 22%, var(--surface-2)); color: var(--yellow); font-weight: 700; }
+.setrow .n-cls.invalid { background: color-mix(in srgb, var(--red) 22%, var(--surface-2));    color: var(--red);    font-weight: 700; }
+/* The done state still wins over a classification tint — a checked-off row reads as checked
+   off first, whatever kind of set it was. */
+.setrow.done .n-cls { background: var(--acc); color: var(--on-acc); }
+
+/* ---- personal-record marker on a live set row ---- */
+.setrow .setpr { display: flex; align-items: center; color: var(--yellow); font-size: .85rem; }

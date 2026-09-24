@@ -2,7 +2,8 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { DAYN, uid, exCount } from '../lib/format.js'
 import { t } from '../lib/i18n.js'
-import { dayAssignSheet, loadStarterPlan, planToolsSheet } from '../sheets.jsx'
+import { dayAssignSheet, loadStarterPlan, planToolsSheet, planPickerSheet } from '../sheets.jsx'
+import { activePlan } from '../lib/plans.js'
 import Icon from '../components/Icon.jsx'
 import { Button } from '../components/ui.jsx'
 import { glyphOf, DEFAULT_GLYPH } from '../lib/glyphs.js'
@@ -11,6 +12,8 @@ export default function Plan() {
   const nav = useNavigate()
   const S = useStore(s => s.S)
   const update = useStore(s => s.update)
+  const plan = activePlan(S)
+  const planCount = (S.plans || []).length
 
   const addRoutine = () => {
     const r = { id: uid(), name: t('New routine'), emoji: DEFAULT_GLYPH, ex: [] }
@@ -24,6 +27,17 @@ export default function Plan() {
       <button className="iconbtn" onClick={planToolsSheet} aria-label={t('Share your plan')} title={t('Share your plan')}><Icon name="upload" /></button>
     </div>
     <div className="cols"><div>
+      {/* The active program, and one tap to change it. Shown only once there is more than one
+          plan or the user has gone looking — a single unnamed plan is just "your week". */}
+      <div className="item" data-testid="active-plan" onClick={planPickerSheet} style={{ marginBottom: 14 }}>
+        <span className="lrow-i"><Icon name="calendar" /></span>
+        <div className="grow">
+          <div className="tt">{plan ? plan.name : t('Your week')}</div>
+          <div className="ss">{planCount > 1 ? t('{0} plans', planCount) : t('Tap to add another plan')}</div>
+        </div>
+        <span className="tag">{t('Change plan')}</span>
+        <Icon name="chevronRight" className="chev" />
+      </div>
       <h4 className="sec">{t('Week schedule')}</h4>
       <div className="list" style={{ display: 'flex', flexDirection: 'column' }}>
         {[1, 2, 3, 4, 5, 6, 0].map(d => {

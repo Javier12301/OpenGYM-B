@@ -79,3 +79,28 @@ export function onAppResume(fn) {
     .catch(() => {})
   return () => { cancelled = true; try { handle && handle.remove() } catch (e) { /* */ } }
 }
+
+// Copy text to the clipboard. `navigator.clipboard` needs a secure context and is missing or
+// blocked in enough places (an http:// LAN build, an older WebView, a denied permission) that a
+// silent failure here would look like the button did nothing — so there is a fallback, and the
+// caller is told whether it worked.
+export async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch (e) { /* fall through */ }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    // Off-screen rather than hidden: a display:none element cannot be selected.
+    ta.style.cssText = 'position:fixed;top:-1000px;opacity:0;'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    ta.remove()
+    return ok
+  } catch (e) { return false }
+}
