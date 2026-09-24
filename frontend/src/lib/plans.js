@@ -103,3 +103,46 @@ export function syncLegacyWeek(S) {
   if (p) S.week = { ...(p.week || {}) }
   return S
 }
+
+/**
+ * Schedule routines on a plan's week: `assign` maps routineId -> weekdays. Only the listed
+ * weekdays change; every other day keeps what it had. Used by imports and by collections, so
+ * "add these routines to a plan" means one thing everywhere.
+ */
+export function scheduleRoutines(S, planId, assign) {
+  const p = list(S).find(x => x && x.id === planId)
+  const wk = p ? (p.week = p.week || {}) : weekOf(S)
+  Object.entries(assign || {}).forEach(([id, days]) => (days || []).forEach(d => { wk[d] = id }))
+  return S
+}
+
+/* ------------------------------ collections ------------------------------ */
+// A collection is a folder name on the routine (`routine.group`), not a record of its own:
+// nothing can dangle, sync and plan files carry it for free, and emptying a folder is just
+// clearing the field. Collections organise the library; plans still own the calendar.
+// ponytail: one folder per routine; tags if a routine ever needs to live in two.
+
+const fold = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** Distinct collection names, sorted. */
+export const collectionsOf = routines =>
+  [...new Set((routines || []).map(r => (r.group || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+
+/**
+ * Routines grouped by collection, filtered by a search. Every word of the query must appear in
+ * the routine name, its collection or one of its exercise names (`nameOf(id)`). Named groups
+ * come first, alphabetically; routines without a collection come last under the name ''.
+ */
+export function groupRoutines(routines, query = '', nameOf = () => '') {
+  const words = fold(query).split(/\s+/).filter(Boolean)
+  const hit = r => !words.length || (h => words.every(w => h.includes(w)))(
+    fold([r.name, r.group, ...(r.ex || []).map(e => (e.id ? nameOf(e.id) : ''))].join(' ')))
+  const groups = new Map()
+  ;(routines || []).filter(hit).forEach(r => {
+    const g = (r.group || '').trim()
+    if (!groups.has(g)) groups.set(g, [])
+    groups.get(g).push(r)
+  })
+  return [...groups].map(([name, rs]) => ({ name, routines: rs }))
+    .sort((a, b) => (!a.name - !b.name) || a.name.localeCompare(b.name))
+}

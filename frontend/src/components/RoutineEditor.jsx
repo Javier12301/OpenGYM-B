@@ -11,17 +11,17 @@ import { t } from '../lib/i18n.js'
 import { uid } from '../lib/format.js'
 import { supersetUnits, cleanupSg, exLine } from '../lib/history.js'
 import { Thumb } from './Media.jsx'
-import { glyphPicker, exercisePicker, exConfigSheet, ResolveRow } from '../sheets.jsx'
+import { glyphPicker, exercisePicker, exConfigSheet, collectionPicker, ResolveRow } from '../sheets.jsx'
 import Icon from './Icon.jsx'
 import { glyphOf } from '../lib/glyphs.js'
-import { Button, SelectRow } from './ui.jsx'
+import { Button, SelectRow, Row } from './ui.jsx'
 import { POLICIES_FOR, POLICY_NAME, POLICY_DESC } from '../lib/progression.js'
 import BodyMap from './BodyMap.jsx'
 import { loadOfRoutine, rankOf, MUSCLE_NAME } from '../lib/muscles.js'
 
 const pendingAlts = e => (e.alternatives || []).filter(a => a && typeof a === 'object' && !a.create).length
 
-export default function RoutineEditor({ routine: r, edit, back, backLabel }) {
+export default function RoutineEditor({ routine: r, edit, back, backLabel, draft }) {
   const S = useStore(s => s.S)
   const exEdit = fn => edit(x => fn(x.ex))
   const move = (i, dir) => exEdit(ex => { const j = i + dir; if (j < 0 || j >= ex.length) return;[ex[i], ex[j]] = [ex[j], ex[i]]; cleanupSg(ex) })
@@ -56,6 +56,11 @@ export default function RoutineEditor({ routine: r, edit, back, backLabel }) {
     <div className="small dim" style={{ margin: '-10px 2px 16px' }}>
       {t('Applies to every exercise in this routine that does not set its own rule.')}
     </div>
+    {/* In an import the collection is set once for the whole file, on the review screen. */}
+    {!draft && <div className="sect-b" style={{ marginBottom: 16 }}>
+      <Row icon="folder" title={t('Collection')} value={r.group || t('None')} accessory="chevron"
+        onClick={() => collectionPicker(r.group, g => edit(x => { if (g) x.group = g; else delete x.group }))} />
+    </div>}
 
     {r.ex.length ? <div className="list">{r.ex.map((e, i) => {
       const linkedPrev = i > 0 && e.sg && r.ex[i - 1].sg === e.sg

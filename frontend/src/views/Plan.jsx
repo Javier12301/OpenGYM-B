@@ -1,11 +1,13 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { DAYN, uid, exCount } from '../lib/format.js'
 import { t } from '../lib/i18n.js'
-import { dayAssignSheet, loadStarterPlan, planToolsSheet, planPickerSheet } from '../sheets.jsx'
-import { activePlan } from '../lib/plans.js'
+import { dayAssignSheet, loadStarterPlan, planToolsSheet, planPickerSheet, collectionSheet } from '../sheets.jsx'
+import { activePlan, groupRoutines } from '../lib/plans.js'
+import { exOr } from '../lib/exercises.js'
 import Icon from '../components/Icon.jsx'
-import { Button } from '../components/ui.jsx'
+import { Button, SearchField } from '../components/ui.jsx'
 import { glyphOf, DEFAULT_GLYPH } from '../lib/glyphs.js'
 
 export default function Plan() {
@@ -14,6 +16,12 @@ export default function Plan() {
   const update = useStore(s => s.update)
   const plan = activePlan(S)
   const planCount = (S.plans || []).length
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState({})
+  const groups = groupRoutines(S.routines, q, id => exOr(id).n)
+  // Folders start closed once there is something to fold, so a long library is a short list of
+  // collections; a search opens everything it matched.
+  const expanded = name => !name || !!q.trim() || (open[name] ?? groups.length === 1)
 
   const addRoutine = () => {
     const r = { id: uid(), name: t('New routine'), emoji: DEFAULT_GLYPH, ex: [] }
@@ -53,10 +61,24 @@ export default function Plan() {
         <h4 className="sec" style={{ margin: 0 }}>{t('Routines')}</h4>
         <Button size="sm" variant="tinted" icon="plus" onClick={addRoutine}>{t('New')}</Button>
       </div>
-      {S.routines.length ? <div className="list">{S.routines.map(r => <div key={r.id} className="item" onClick={() => nav('/plan/r/' + r.id)}>
-        <span className="lrow-i"><Icon name={glyphOf(r.emoji)} /></span>
-        <div className="grow"><div className="tt">{r.name}</div><div className="ss">{exCount(r.ex.length)}</div></div>
-        <Icon name="chevronRight" className="chev" /></div>)}</div> : <>
+      {S.routines.length > 5 && <div style={{ marginBottom: 10 }}>
+        <SearchField value={q} onChange={e => setQ(e.target.value)} onClear={() => setQ('')} placeholder={t('Search routines')} data-testid="routine-search" />
+      </div>}
+      {S.routines.length ? <>
+        {groups.map(g => <div key={g.name || '~'} style={{ marginBottom: 12 }}>
+          {g.name && <div className="item" data-testid="collection" onClick={() => setOpen(o => ({ ...o, [g.name]: !expanded(g.name) }))} style={{ marginBottom: 6 }}>
+            <span className="lrow-i"><Icon name="folder" /></span>
+            <div className="grow"><div className="tt">{g.name}</div><div className="ss">{t(g.routines.length === 1 ? '{0} routine' : '{0} routines', g.routines.length)}</div></div>
+            <button className="iconbtn" aria-label={t('Open collection')} data-testid="collection-open" onClick={ev => { ev.stopPropagation(); collectionSheet(g.name) }}><Icon name="calendar" /></button>
+            <Icon name={expanded(g.name) ? 'chevronDown' : 'chevronRight'} className="chev" />
+          </div>}
+          {expanded(g.name) && <div className="list" style={g.name ? { marginLeft: 12 } : null}>{g.routines.map(r => <div key={r.id} className="item" onClick={() => nav('/plan/r/' + r.id)}>
+            <span className="lrow-i"><Icon name={glyphOf(r.emoji)} /></span>
+            <div className="grow"><div className="tt">{r.name}</div><div className="ss">{exCount(r.ex.length)}</div></div>
+            <Icon name="chevronRight" className="chev" /></div>)}</div>}
+        </div>)}
+        {!groups.length && <div className="empty">{t('No routines match “{0}”.', q.trim())}</div>}
+      </> : <>
         <div className="empty"><div className="ico"><Icon name="clipboard" /></div>{t('No routines yet.')}<br />{t('Create one or load the starter plan.')}</div>
         <Button icon="sparkles" onClick={loadStarterPlan}>{t('Load starter plan (Push / Pull / Legs)')}</Button>
       </>}

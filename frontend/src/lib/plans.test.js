@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { migratePlans, activePlan, planWeek, switchPlan, addPlan, removePlan } from './plans.js'
+import { migratePlans, activePlan, planWeek, switchPlan, addPlan, removePlan, groupRoutines, collectionsOf, scheduleRoutines } from './plans.js'
 import { effectiveRoutineId } from './history.js'
 
 // Weekday helper matching effectiveRoutineId's own arithmetic, so fixtures line up with the
@@ -244,5 +244,48 @@ describe('effectiveRoutineId with plans (E19)', () => {
       // no S.plans, no S.activePlanId
     }
     expect(effectiveRoutineId(S, ISO_A)).toBe('r-legacy')
+  })
+})
+
+describe('collections', () => {
+  const routines = [
+    { id: 'a', name: 'Push', group: 'Hipertrofia — Sam', ex: [{ id: 'x1' }] },
+    { id: 'b', name: 'Pull', group: 'Hipertrofia — Sam', ex: [] },
+    { id: 'c', name: 'Pierna vieja', ex: [] },
+    { id: 'd', name: 'Full body', group: 'Básico', ex: [] }
+  ]
+  const nameOf = id => (id === 'x1' ? 'barbell bench press' : '')
+
+  it('groups named collections alphabetically and leaves ungrouped routines last', () => {
+    const g = groupRoutines(routines)
+    expect(g.map(x => x.name)).toEqual(['Básico', 'Hipertrofia — Sam', ''])
+    expect(g[1].routines.map(r => r.id)).toEqual(['a', 'b'])
+    expect(g[2].routines.map(r => r.id)).toEqual(['c'])
+  })
+
+  it('searches routine names, collection names and exercise names, ignoring accents and case', () => {
+    expect(groupRoutines(routines, 'basico').flatMap(g => g.routines.map(r => r.id))).toEqual(['d'])
+    expect(groupRoutines(routines, 'bench', nameOf).flatMap(g => g.routines.map(r => r.id))).toEqual(['a'])
+    expect(groupRoutines(routines, 'sam pull').flatMap(g => g.routines.map(r => r.id))).toEqual(['b'])
+    expect(groupRoutines(routines, 'nothing here')).toEqual([])
+  })
+
+  it('lists distinct collection names', () => {
+    expect(collectionsOf(routines)).toEqual(['Básico', 'Hipertrofia — Sam'])
+  })
+})
+
+describe('scheduleRoutines', () => {
+  it('sets only the listed weekdays on the chosen plan, without duplicating routines', () => {
+    const S = legacyState()
+    migratePlans(S)
+    const other = addPlan(S, 'Other')
+    const before = { ...S.plans[0].week }
+    scheduleRoutines(S, other.id, { 'r-hip': [1, 3], 'r-musc': [5] })
+    expect(other.week).toEqual({ 1: 'r-hip', 3: 'r-hip', 5: 'r-musc' })
+    expect(S.plans[0].week).toEqual(before)
+    expect(S.routines).toHaveLength(2)
+    scheduleRoutines(S, other.id, { 'r-musc': [1] })
+    expect(other.week).toEqual({ 1: 'r-musc', 3: 'r-hip', 5: 'r-musc' })
   })
 })

@@ -11,7 +11,7 @@ import { starterRoutines } from './lib/starter.js'
 import Media, { Thumb } from './components/Media.jsx'
 import Stepper from './components/Stepper.jsx'
 import Icon from './components/Icon.jsx'
-import { Button, Slider, Switch, Segmented, SelectRow, Row } from './components/ui.jsx'
+import { Button, Slider, Switch, Segmented, SelectRow, Row, Check } from './components/ui.jsx'
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
@@ -22,7 +22,8 @@ import { llmPrompt } from './lib/llm-prompt.js'
 import { periodRange, selectWorkouts, toCSV, toJSON, toMarkdown } from './lib/export-history.js'
 import { estimate1RM, best1RM, is1RMRecord, REP_CAP } from './lib/onerm.js'
 import { matchesExerciseQuery } from './lib/search.js'
-import { weekOf, activePlan, switchPlan, addPlan, removePlan } from './lib/plans.js'
+import { weekOf, activePlan, switchPlan, addPlan, removePlan, collectionsOf, scheduleRoutines } from './lib/plans.js'
+import DayChips from './components/DayChips.jsx'
 import { nextPrescription, applyPrescription, policyFor, defaultIncrement, POLICIES_FOR, POLICY_NAME, POLICY_DESC, MAX_BW_SETS } from './lib/progression.js'
 import { MOBILE, shareExport, copyText } from './lib/mobile.js'
 
@@ -1097,6 +1098,98 @@ function RenamePlan({ planId, close }) {
   </>
 }
 export const renamePlanSheet = planId => ui().openSheet(close => <RenamePlan planId={planId} close={close} />)
+
+/* ============================ collections ============================ */
+// Pick the folder a routine lives in, or type a new one.
+function CollectionPicker({ current, onPick, close }) {
+  const st = useStore(s => s.S)
+  const [v, setV] = useState('')
+  const names = collectionsOf(st.routines)
+  const pick = name => { close(); onPick((name || '').trim()) }
+  return <>
+    <h3>{t('Collection')}</h3>
+    <div className="list" style={{ marginBottom: 12 }}>
+      <div className="item" onClick={() => pick('')}>
+        <div className="grow"><div className="tt">{t('No collection')}</div></div>
+        {!current && <Icon name="check" className="accent" />}
+      </div>
+      {names.map(n => <div key={n} className="item" onClick={() => pick(n)}>
+        <span className="lrow-i"><Icon name="folder" /></span>
+        <div className="grow"><div className="tt">{n}</div></div>
+        {n === current && <Icon name="check" className="accent" />}
+      </div>)}
+    </div>
+    <input className="input" data-testid="collection-name" value={v} placeholder={t('New collection')}
+      onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && v.trim()) pick(v) }} />
+    <div style={{ height: 10 }} />
+    <Button variant="primary" disabled={!v.trim()} onClick={() => pick(v)}>{t('Create collection')}</Button>
+  </>
+}
+export const collectionPicker = (current, onPick) => ui().openSheet(close => <CollectionPicker current={current} onPick={onPick} close={close} />)
+
+// One collection: pick some or all of its routines and put them on the active plan's week.
+// Scheduling reuses the routines themselves — nothing is copied.
+function CollectionView({ name, close }) {
+  const st = useStore(s => s.S)
+  const plan = activePlan(st)
+  const routines = st.routines.filter(r => (r.group || '').trim() === name)
+  // Preselect the weekdays each routine already has in this plan, so the sheet shows the truth.
+  const [days, setDays] = useState(() => Object.fromEntries(routines.map(r =>
+    [r.id, Object.keys(plan?.week || {}).filter(d => plan.week[d] === r.id).map(Number)])))
+  const [sel, setSel] = useState(() => new Set())
+  const [rename, setRename] = useState(null)
+  useEffect(() => { if (!routines.length) close() }, [routines.length])
+  const all = routines.length > 0 && routines.every(r => sel.has(r.id))
+  const toggle = id => setSel(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const toggleDay = (id, d) => setDays(x => {
+    const n = {}
+    Object.keys(x).forEach(k => { n[k] = (x[k] || []).filter(v => v !== d) })
+    if (!(x[id] || []).includes(d)) n[id] = [...n[id], d]
+    return n
+  })
+  const picked = routines.filter(r => sel.has(r.id))
+  const schedule = () => {
+    update(s => scheduleRoutines(s, plan?.id, Object.fromEntries(picked.map(r => [r.id, days[r.id] || []]))))
+    close()
+    toast(t('Added to {0}', plan ? plan.name : t('Your week')))
+  }
+  const saveName = () => {
+    const nn = (rename || '').trim()
+    update(s => s.routines.forEach(r => { if ((r.group || '').trim() === name) { if (nn) r.group = nn; else delete r.group } }))
+    close()
+  }
+  return <>
+    <h3>{name}</h3>
+    <div className="row between" style={{ marginBottom: 8 }}>
+      <span className="muted small">{t(routines.length === 1 ? '{0} routine' : '{0} routines', routines.length)}</span>
+      <Button size="sm" variant="ghost" data-testid="collection-select-all"
+        onClick={() => setSel(all ? new Set() : new Set(routines.map(r => r.id)))}>{all ? t('Select none') : t('Select all')}</Button>
+    </div>
+    <div className="list" style={{ marginBottom: 12 }}>
+      {routines.map(r => <div key={r.id} data-testid="collection-routine">
+        <div className="item" onClick={() => toggle(r.id)}>
+          <span onClick={ev => ev.stopPropagation()}><Check checked={sel.has(r.id)} onChange={() => toggle(r.id)} /></span>
+          <span className="lrow-i"><Icon name={glyphOf(r.emoji)} /></span>
+          <div className="grow"><div className="tt">{r.name}</div><div className="ss">{exCount(r.ex.length)}</div></div>
+          <button className="iconbtn" aria-label={t('Edit')} onClick={ev => { ev.stopPropagation(); close(); nav('/plan/r/' + r.id) }}><Icon name="pencil" /></button>
+        </div>
+        {sel.has(r.id) && <div style={{ padding: '4px 12px 12px' }}><DayChips days={days[r.id]} onToggle={d => toggleDay(r.id, d)} /></div>}
+      </div>)}
+    </div>
+    <Button variant="primary" icon="calendar" data-testid="collection-schedule" disabled={!picked.length} onClick={schedule}>
+      {t('Schedule in {0}', plan ? plan.name : t('Your week'))}
+    </Button>
+    <div className="dim small" style={{ margin: '7px 2px 14px', lineHeight: 1.4 }}>{t('Only the days you pick change. Routines are not copied.')}</div>
+    {rename == null
+      ? <Button variant="ghost" icon="pencil" onClick={() => setRename(name)}>{t('Rename collection')}</Button>
+      : <>
+        <input className="input" autoFocus value={rename} onChange={e => setRename(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') saveName() }} />
+        <div className="dim small" style={{ margin: '6px 2px 10px' }}>{t('Leave it empty to take the routines out of the collection. Nothing is deleted.')}</div>
+        <Button onClick={saveName}>{t('Save')}</Button>
+      </>}
+  </>
+}
+export const collectionSheet = name => ui().openSheet(close => <CollectionView name={name} close={close} />)
 
 /* ============================ alternatives ============================ */
 // The machine is taken and you do the dumbbell version instead. The one rule that matters is

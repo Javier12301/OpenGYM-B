@@ -13,8 +13,8 @@ import { glyphOf } from '../lib/glyphs.js'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, Segmented, Switch, Row, TextField } from '../components/ui.jsx'
 import RoutineEditor from '../components/RoutineEditor.jsx'
+import DayChips, { WEEK_ORDER } from '../components/DayChips.jsx'
 
-const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]
 const dayList = days => WEEK_ORDER.filter(d => (days || []).includes(d)).map(d => t(DAYS[d])).join(', ')
 
 export default function ImportReview() {
@@ -94,6 +94,13 @@ export default function ImportReview() {
       })}
     </div>
 
+    <h4 className="sec">{t('Collection')}</h4>
+    <div style={{ marginBottom: 6 }}>
+      <TextField data-testid="draft-collection" value={draft.group || ''} placeholder={t('No collection')}
+        onChange={e => editDraft(d => { d.group = e.target.value })} />
+    </div>
+    <div className="dim small" style={{ marginBottom: 16 }}>{t('Keeps these routines together in your library. Leave it empty to file them loose.')}</div>
+
     <h4 className="sec">{t('Where should they go?')}</h4>
     <div style={{ marginBottom: 10 }}>
       <Segmented value={dest} onChange={setDest} options={[
@@ -121,10 +128,7 @@ export default function ImportReview() {
       const lost = dest === 'plan' ? replaced(r) : []
       return <div key={r.key} className="sect-b" data-testid="draft-days" style={{ marginBottom: 10, padding: 12 }}>
         <div className="tt" style={{ marginBottom: 8 }}>{r.name}</div>
-        <div className="chips">
-          {WEEK_ORDER.map(d => <button key={d} className={'chip' + ((r.days || []).includes(d) ? ' on' : '')}
-            aria-label={t(DAYN[d])} onClick={() => toggleDay(r.key, d)}>{t(DAYS[d])}</button>)}
-        </div>
+        <DayChips days={r.days} onToggle={d => toggleDay(r.key, d)} />
         {lost.length > 0 && <div className="small" style={{ color: 'var(--yellow)', marginTop: 8, lineHeight: 1.4 }}>
           {lost.map(x => t('Replaces {0} on {1}', x.name, t(DAYN[x.d]))).join(' · ')}
         </div>}
@@ -151,7 +155,7 @@ export function DraftRoutineEdit() {
   useEffect(() => { if (!r) nav('/import', { replace: true }) }, [!!r])
   if (!r) return null
   return <div className="narrow">
-    <RoutineEditor routine={r} back={() => nav('/import')} backLabel={t('Review before importing')}
+    <RoutineEditor draft routine={r} back={() => nav('/import')} backLabel={t('Review before importing')}
       edit={fn => useUI.getState().editDraft(d => fn(d.routines.find(x => x.key === key)))} />
     <div style={{ height: 10 }} />
     <Button onClick={() => nav('/import')}>{t('Done')}</Button>

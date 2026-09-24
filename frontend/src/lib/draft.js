@@ -17,7 +17,7 @@ import { matchExercise } from './import-csv.js'
 import { esToEn, guessBodyPart } from './import-es.js'
 import { cleanupSg } from './history.js'
 import { parsePlan, llmExercise } from './plan-share.js'
-import { addPlan, weekOf } from './plans.js'
+import { addPlan, activePlan, scheduleRoutines } from './plans.js'
 import { uid } from './format.js'
 import { t } from './i18n.js'
 
@@ -64,13 +64,13 @@ export function draftFromImport(raw, targetUnit = 'kg') {
     if (!Array.isArray(data.routines)) throw new Error(t('this isn’t an openGym routine file'))
     const unit = data.unit === 'lb' ? 'lb' : 'kg'
     return {
-      kind: 'routine', name: String(data.name || '').trim(), unit, customEx: [], dropped: 0,
+      kind: 'routine', name: String(data.name || '').trim(), group: String(data.name || '').trim(), unit, customEx: [], dropped: 0,
       routines: data.routines.filter(r => r && typeof r === 'object').map((r, ri) => routineDraft(r, ri, unit, targetUnit))
     }
   }
   const plan = parsePlan(data)
   return {
-    kind: 'plan', name: plan.name, unit: targetUnit, customEx: plan.customEx, dropped: plan.dropped,
+    kind: 'plan', name: plan.name, group: plan.name, unit: targetUnit, customEx: plan.customEx, dropped: plan.dropped,
     routines: plan.routines.map((r, ri) => ({
       ...r, key: 'd' + ri, include: true,
       days: daysFrom(Object.keys(plan.week).filter(d => plan.week[d] === r.id)),
@@ -147,17 +147,19 @@ export function commitDraft(s, draft, dest = { kind: 'library' }) {
       ex.push(out)
     })
     cleanupSg(ex)
-    const routine = { id: uid(), name: r.name || t('Imported routine'), emoji: r.emoji, ...(r.prog ? { prog: r.prog } : {}), ...(r.group ? { group: r.group } : {}), ex }
+    // The file's name becomes the collection by default, so an imported program stays together.
+    const group = (r.group ?? draft.group ?? '').trim()
+    const routine = { id: uid(), name: r.name || t('Imported routine'), emoji: r.emoji, ...(r.prog ? { prog: r.prog } : {}), ...(group ? { group } : {}), ex }
     s.routines.push(routine)
     written.push({ id: routine.id, days: r.days || [] })
   })
 
   const result = { routineIds: written.map(w => w.id) }
-  const schedule = wk => written.forEach(w => w.days.forEach(d => { wk[d] = w.id }))
-  if (dest.kind === 'plan') schedule(weekOf(s))
+  const assign = Object.fromEntries(written.map(w => [w.id, w.days]))
+  if (dest.kind === 'plan') scheduleRoutines(s, activePlan(s)?.id, assign)
   else if (dest.kind === 'newPlan') {
     const plan = addPlan(s, dest.planName || draft.name)
-    schedule(plan.week)
+    scheduleRoutines(s, plan.id, assign)
     result.planId = plan.id
     if (dest.activate) s.activePlanId = plan.id
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { draftFromImport, pendingCount, commitDraft } from './draft.js'
 import { matchExercise } from './import-csv.js'
+import { buildPlanBundle } from './plan-share.js'
 import { migratePlans } from './plans.js'
 
 const BENCH = 'dumbbell incline bench press'
@@ -204,5 +205,25 @@ describe('commitDraft', () => {
     expect(s.routines[1].ex[0]).toMatchObject({ id: 'existing-custom' })
     // Remapped onto itself, so it is no longer an alternative to anything.
     expect(s.routines[1].ex[0]).not.toHaveProperty('alternatives')
+  })
+})
+
+describe('commitDraft collections', () => {
+  it('files imported routines under the file name unless the draft says otherwise', () => {
+    const s = state()
+    const draft = draftFromImport(llm([routine('Push', [exercise()]), routine('Pull', [exercise(CURL)])]))
+    draft.routines[1].group = ''
+    commitDraft(s, draft, { kind: 'library' })
+    expect(s.routines[1].group).toBe('Shared week')
+    expect(s.routines[2]).not.toHaveProperty('group')
+  })
+
+  it('keeps the collection through a plan file round trip', () => {
+    const src = state()
+    src.routines[0].group = 'Básico'
+    src.routines[0].ex = [{ id: matchExercise(BENCH), sets: 3, reps: 10 }]
+    const s = state()
+    commitDraft(s, draftFromImport(buildPlanBundle(src, 'Mine')), { kind: 'library' })
+    expect(s.routines[1].group).toBe('Básico')
   })
 })
