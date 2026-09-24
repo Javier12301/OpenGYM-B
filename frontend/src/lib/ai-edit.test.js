@@ -224,3 +224,39 @@ it('reads a reply wrapped in a markdown fence and rejects non-JSON with a messag
   expect(edit(text, r).routines[0].ex[0].weight).toBe(80)
   expect(() => edit('not json', r)).toThrow(/JSON/)
 })
+
+describe('F5 review fixes', () => {
+  const commit = (r, d) => { const s = { routines: [structuredClone(r)], customEx: [] }; drafts.commitDraft(s, d, { kind: 'edit' }); return s.routines[0] }
+  it('a reply without an exercises list keeps every exercise', () => {
+    const r = routine([cfg(A.id)])
+    expect(commit(r, edit({ opengym_routine: 1, routines: [{ name: 'Renamed' }] }, r)).ex).toEqual(r.ex)
+  })
+  it('a new superset label never joins a kept group', () => {
+    const r = routine([cfg(A.id, { sg: 'sg0-A' }), cfg(B.id, { sg: 'sg0-A' }), cfg(C.id), cfg(C.id, { reps: 5 })])
+    const d = edit(reply([{ name: A.n }, { name: B.n }, { name: C.n, superset: 'A' }, { name: C.n, superset: 'A' }]), r)
+    const sg = d.routines[0].ex.map(e => e.sg)
+    expect(sg[0]).toBe(sg[1])
+    expect(sg[2]).toBe(sg[3])
+    expect(sg[2]).not.toBe(sg[0])
+  })
+  it('clearing only repsMin keeps the top; side:false turns per-side off', () => {
+    const r = routine([cfg(A.id, { reps: 12, repsMin: 8, side: true })])
+    const e = edit(reply([{ name: A.n, repsMin: null, side: false }]), r).routines[0].ex[0]
+    expect(e.reps).toBe(12)
+    expect(e.repsMin).toBeUndefined()
+    expect(e.side).toBeUndefined()
+  })
+  it('switching to cardio keeps the explicit mode; a reply without unit is in the user unit', () => {
+    const r = routine([cfg(A.id)])
+    const e = edit(reply([{ name: A.n, mode: 'cardio', minutes: 20, speed: 8 }]), r).routines[0].ex[0]
+    expect(e.mode).toBe('cardio')
+    const lb = edit({ opengym_routine: 1, routines: [{ exercises: [{ name: A.n, weight: 110 }] }] }, r, 'lb').routines[0].ex[0]
+    expect(lb.weight).toBe(110)
+  })
+  it('converts an increment with the weight unit and lifts a stale bodyweight ceiling', () => {
+    const r = routine([cfg(A.id, { weight: 0, reps: 10, repsMax: 12, bodyweight: true })])
+    const e = edit({ opengym_routine: 1, unit: 'lb', routines: [{ exercises: [{ name: A.n, reps: 15, inc: 5 }] }] }, r, 'kg').routines[0].ex[0]
+    expect(e.inc).toBeCloseTo(2.3, 1)
+    expect(e.repsMax).toBe(15)
+  })
+})

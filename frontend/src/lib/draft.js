@@ -82,10 +82,10 @@ const entriesOf = r => (Array.isArray(r.exercises) ? r.exercises : []).filter(e 
 const parseCfg = (e, unit, targetUnit) => withSetPlan(llmExercise(e, unit, targetUnit), e, unit, targetUnit)
 
 // Per-exercise settings an AI may also state. Anything malformed is left out rather than guessed.
-function optionalsOf(e) {
+function optionalsOf(e, unit, targetUnit) {
   const o = {}
   if (typeof e.prog === 'string' && POLICY_NAME[e.prog]) o.prog = e.prog
-  if (Number(e.inc) > 0) o.inc = Number(e.inc)
+  if (Number(e.inc) > 0) o.inc = e.mode === 'time' ? Number(e.inc) : convWeight(Number(e.inc), unit, targetUnit)
   if (typeof e.bodyweight === 'boolean') o.bodyweight = e.bodyweight
   if (e.side === true) o.side = true
   return o
@@ -96,7 +96,7 @@ function routineDraft(r, ri, unit, targetUnit, match = matchExercise) {
   entriesOf(r).forEach(e => {
     const name = nameOf(e)
     const id = match(name)
-    const cfg = { ...parseCfg(e, unit, targetUnit), ...optionalsOf(e) }
+    const cfg = { ...parseCfg(e, unit, targetUnit), ...optionalsOf(e, unit, targetUnit) }
     const out = id ? { id, ...cfg } : { pending: { name, raw: e }, ...cfg }
     const label = e.superset != null ? String(e.superset).trim() : ''
     if (label) out.sg = 'sg' + ri + '-' + label
@@ -205,6 +205,7 @@ function mergeEx(o, e, p, unit, targetUnit) {
     const keep = {}
     ;['key', 'sg', 'alternatives', 'bodyweight', 'prog', 'inc'].forEach(k => { if (o[k] !== undefined) keep[k] = o[k] })
     m = { id: o.id, ...keep, ...q }
+    if (mode === 'cardio' && !isCardio(o.id)) m.mode = 'cardio'
   } else {
     if (has(e, 'sets')) {
       if (Array.isArray(e.sets) && q.setPlan) { m.setPlan = q.setPlan; m.sets = q.sets }
@@ -213,11 +214,17 @@ function mergeEx(o, e, p, unit, targetUnit) {
         delete m.setPlan
       } else { m.sets = q.sets; delete m.setPlan }
     }
-    // reps and repsMin are one pair: a reply that restates the reps restates the range too.
-    if (['reps', 'repsMin', 'repsMax'].some(k => has(e, k)) && q.reps != null) {
+    // reps and repsMin are one pair: a reply that restates the top restates the range too. One
+    // that only touches the bottom leaves the top alone.
+    if (has(e, 'reps') || has(e, 'repsMax')) {
       m.reps = q.reps
       if (q.repsMin) m.repsMin = q.repsMin; else delete m.repsMin
+    } else if (has(e, 'repsMin')) {
+      const lo = Math.round(Number(e.repsMin))
+      if (lo > 0 && lo < (m.reps || 0)) m.repsMin = lo; else delete m.repsMin
     }
+    // A bodyweight rep ceiling below the new target would say "add a set" on day one.
+    if (m.repsMax > 0 && m.repsMax < m.reps) m.repsMax = m.reps
     if (has(e, 'weight')) m.weight = e.weight === null ? 0 : (q.weight || 0)
     if (has(e, 'seconds') || has(e, 'sec')) m.sec = q.sec
     if (has(e, 'minutes') || has(e, 'min')) m.min = q.min
@@ -227,7 +234,7 @@ function mergeEx(o, e, p, unit, targetUnit) {
   if (has(e, 'alternatives')) { if (p.alternatives) m.alternatives = p.alternatives; else delete m.alternatives }
   OPTIONALS.forEach(k => {
     if (!has(e, k)) return
-    if (e[k] === null) delete m[k]
+    if (e[k] === null || (k === 'side' && e[k] === false)) delete m[k]
     else if (p[k] !== undefined) m[k] = p[k]
   })
   return m
@@ -242,7 +249,8 @@ export function draftFromEdit(raw, routine, targetUnit = 'kg') {
   const data = typeof raw === 'string' ? parseReply(raw) : raw
   const src = data && data.opengym_routine && Array.isArray(data.routines) ? data.routines.find(r => r && typeof r === 'object') : null
   if (!src) throw new Error(t('this isn’t an openGym routine file'))
-  const unit = data.unit === 'lb' ? 'lb' : 'kg'
+  // The routine went out in the user's unit, so a reply that drops the field meant that one.
+  const unit = data.unit === 'lb' || data.unit === 'kg' ? data.unit : targetUnit
   const orig = routine.ex || []
   // The routine's own exercises first: a custom exercise only this user has is not in the
   // matcher's dataset, and must still pair with itself.
@@ -252,10 +260,13 @@ export function draftFromEdit(raw, routine, targetUnit = 'kg') {
     if (n && !own.has(n.toLowerCase())) own.set(n.toLowerCase(), id)
   }))
   const match = name => own.get(name.toLowerCase()) || matchExercise(name)
-  const parsed = routineDraft(src, 0, unit, targetUnit, match)
+  // Superset ids from the reply get a fresh namespace, so a label cannot land on an id a group the
+  // reply did not mention is still using.
+  const parsed = routineDraft(src, 'e' + uid(), unit, targetUnit, match)
   const replies = entriesOf(src)
   const seen = {}
-  const ex = parsed.ex.map((p, i) => {
+  // A reply with no exercise list at all only meant to change the routine itself.
+  const ex = !Array.isArray(src.exercises) ? orig.map((o, i) => ({ ...structuredClone(o), was: i })) : parsed.ex.map((p, i) => {
     if (!p.id) return p
     const k = seen[p.id] = (seen[p.id] || 0) + 1
     const at = orig.map((o, idx) => (o.id === p.id ? idx : -1)).filter(idx => idx >= 0)[k - 1]
