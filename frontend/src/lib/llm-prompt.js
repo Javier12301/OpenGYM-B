@@ -40,6 +40,20 @@ RULES
                 the same number, or send only "reps". "weight": 0 means bodyweight.
     timed hold  { "name", "mode": "time", "sets", "seconds" }
     cardio      { "name", "mode": "cardio", "minutes", "speed" }
+- Optional on any reps exercise:
+    "superset": "A"          consecutive exercises with the same label are done back-to-back
+                             (2 = superset/biserie, 3 = triserie). Use a new label per group.
+    "alternatives": ["name"] exercises that can replace it when the equipment is busy.
+- Per-set plans (warm-ups, top set, back-offs, pyramids): give "sets" as an ARRAY, one object per
+  set in order, instead of a number. Each set may have "reps" or "repsMin"/"repsMax", "weight" and
+  "warmup": true. Warm-ups are logged but never count as working volume.
+    { "name": "barbell full squat", "sets": [
+        { "warmup": true, "reps": 10, "weight": 40 },
+        { "warmup": true, "reps": 5, "weight": 60 },
+        { "repsMin": 6, "repsMax": 8, "weight": 100 },
+        { "repsMin": 10, "repsMax": 12, "weight": 85 },
+        { "repsMin": 10, "repsMax": 12, "weight": 85 } ] }
+  Use a plain number for "sets" when every set is the same.
 - Never invent an "id" field. Give the exercise NAME and OpenGYM resolves it.
 - Prefer names from the catalogue below - those are guaranteed to resolve. Other names usually
   work too; anything unresolved is shown to the user before anything is imported.

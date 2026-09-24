@@ -16,7 +16,7 @@ import { EXIDX } from './exercises.js'
 import { matchExercise } from './import-csv.js'
 import { esToEn, guessBodyPart } from './import-es.js'
 import { cleanupSg } from './history.js'
-import { parsePlan, llmExercise } from './plan-share.js'
+import { parsePlan, llmExercise, convWeight } from './plan-share.js'
 import { addPlan, activePlan, scheduleRoutines } from './plans.js'
 import { uid } from './format.js'
 import { t } from './i18n.js'
@@ -39,13 +39,41 @@ function resolveAlternatives(list, mainId) {
   return out
 }
 
+// One row of an AI-written per-set plan. Only what the row states is kept — a row is an override
+// of the exercise's own numbers (see planRows), so an absent field must stay absent.
+function setRow(raw, unit, targetUnit) {
+  const r = raw && typeof raw === 'object' ? raw : {}
+  const n = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0)
+  const top = n(r.repsMax ?? r.reps), lo = n(r.repsMin)
+  const row = {}
+  if (r.warmup === true || r.setType === 'warmup') row.setType = 'warmup'
+  if (top || lo) { row.reps = top || lo; if (lo && lo < row.reps) row.repsMin = lo }
+  if (r.weight != null && Number.isFinite(Number(r.weight)) && Number(r.weight) >= 0) row.weight = convWeight(Number(r.weight), unit, targetUnit)
+  return row
+}
+
+// `"sets": [ {...}, ... ]` instead of a number: a per-set plan. The exercise's own reps/weight stay
+// what the file said; when it said nothing, they come from the first working row, so a build
+// that does not know about set plans still gets sensible numbers.
+function withSetPlan(cfg, raw, unit, targetUnit) {
+  if (!Array.isArray(raw.sets) || !raw.sets.length || cfg.mode !== 'reps') return cfg
+  const setPlan = raw.sets.map(x => setRow(x, unit, targetUnit))
+  const out = { ...cfg, sets: setPlan.length, setPlan }
+  if (raw.reps == null && raw.repsMax == null && raw.repsMin == null && raw.weight == null) {
+    const first = setPlan.find(x => x.setType !== 'warmup') || setPlan[0]
+    if (first.reps) { out.reps = first.reps; if (first.repsMin) out.repsMin = first.repsMin; else delete out.repsMin }
+    if (first.weight != null) out.weight = first.weight
+  }
+  return out
+}
+
 function routineDraft(r, ri, unit, targetUnit) {
   const ex = []
   ;(Array.isArray(r.exercises) ? r.exercises : []).forEach(e => {
     const name = String((e && (e.name ?? e.n)) || '').trim()
     if (!name) return
     const id = matchExercise(name)
-    const cfg = llmExercise(e || {}, unit, targetUnit)
+    const cfg = withSetPlan(llmExercise(e || {}, unit, targetUnit), e || {}, unit, targetUnit)
     const out = id ? { id, ...cfg } : { pending: { name, raw: e }, ...cfg }
     const label = e && e.superset != null ? String(e.superset).trim() : ''
     if (label) out.sg = 'sg' + ri + '-' + label

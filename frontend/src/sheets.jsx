@@ -3,7 +3,7 @@ import { useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
 import { EXDB, EXIDX, BODYPARTS, isCardio, isBodyweightEq, allExercises, equipmentOf, exOr } from './lib/exercises.js'
 import { fmtDate, fmtNum, fmtVol, fmtDur, durPart, todayISO, uid, exCount, DAYN, MONTHS_LONG, ACCENTS } from './lib/format.js'
-import { lastEntryFor, bestWeightFor, buildSets, effectiveRoutineId, workoutVolume, setsDone, setsDoneActive, lastBW, supersetUnits, unitOf, setLabel, defaultConfig, cleanupSg, modeOf, effortOf, isBw, isPerSide, sideReps, setTypeOf, setResultOf, countsForPR, prsForEntry } from './lib/history.js'
+import { lastEntryFor, bestWeightFor, buildSets, effectiveRoutineId, workoutVolume, setsDone, setsDoneActive, lastBW, supersetUnits, unitOf, setLabel, defaultConfig, cleanupSg, modeOf, hasSetPlan, planRows, effortOf, isBw, isPerSide, sideReps, setTypeOf, setResultOf, countsForPR, prsForEntry } from './lib/history.js'
 import { beep, vibrate } from './lib/sound.js'
 import { t, instrFor, getLang, INSTR_LANGS } from './lib/i18n.js'
 import { nav } from './lib/nav.js'
@@ -11,7 +11,7 @@ import { starterRoutines } from './lib/starter.js'
 import Media, { Thumb } from './components/Media.jsx'
 import Stepper from './components/Stepper.jsx'
 import Icon from './components/Icon.jsx'
-import { Button, Slider, Switch, Segmented, SelectRow, Row, Check } from './components/ui.jsx'
+import { Button, Slider, Switch, Segmented, SelectRow, Row, Check, NumberField } from './components/ui.jsx'
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
@@ -494,6 +494,62 @@ function ProgressionFields({ ex, mode, c, setC, routine, unit }) {
   </>
 }
 
+// A rep target typed the way people write it: "8" or "6-8". Committed on blur so a half-typed
+// range does not flicker through the row.
+function RepsInput({ value, onCommit }) {
+  const [v, setV] = useState(null)
+  return <input className="input" inputMode="text" aria-label={t('Reps')} value={v ?? value}
+    style={{ width: 70, textAlign: 'center', padding: '8px 6px' }}
+    onFocus={e => e.target.select()} onChange={e => setV(e.target.value)}
+    onBlur={() => { if (v != null) onCommit(v); setV(null) }} />
+}
+const parseReps = v => {
+  const m = String(v).match(/^\s*(\d+)\s*(?:[-–]\s*(\d+))?\s*$/)
+  if (!m) return null
+  const a = +m[1], b = m[2] ? +m[2] : 0
+  return b && b !== a ? { reps: Math.max(a, b), repsMin: Math.min(a, b) } : { reps: a }
+}
+
+// Per-set plan: warm-ups, a top set, back-offs. Each row shows what it will actually be — its
+// own numbers or the exercise's — and editing a field makes it the row's own (see planRows).
+function SetPlanRows({ c, setC, unit }) {
+  const rows = c.setPlan || []
+  const eff = planRows({ ...c, mode: 'reps' })
+  const edit = fn => setC(x => { const r = (x.setPlan || []).map(o => ({ ...o })); fn(r); return { ...x, setPlan: r, sets: r.length } })
+  const half = Math.round((c.weight || 0) * 0.5 / 2.5) * 2.5
+  return <>
+    <div style={{ marginBottom: 8 }}>
+      {rows.map((_, i) => {
+        const e = eff[i], warm = e.setType === 'warmup'
+        return <div key={i} className="setrow" data-testid="setplan-row">
+          <span className="n">{i + 1}</span>
+          <button className={'chip' + (warm ? ' on' : '')} data-testid="setplan-type" style={{ width: 76, justifyContent: 'center', flex: 'none' }}
+            aria-label={warm ? t('Warm-up') : t('Working')}
+            onClick={() => edit(r => { if (warm) delete r[i].setType; else r[i].setType = 'warmup' })}>{warm ? 'W' : t('Work')}</button>
+          <RepsInput value={e.repsMin ? `${e.repsMin}-${e.reps}` : String(e.reps ?? '')}
+            onCommit={v => { const p = parseReps(v); if (p) edit(r => { delete r[i].repsMin; Object.assign(r[i], p) }) }} />
+          <span className="dim">×</span>
+          <NumberField className="input" aria-label={t('Weight ({0})', unit)} style={{ width: 76, textAlign: 'center', padding: '8px 6px' }}
+            value={e.weight} onChange={v => edit(r => { r[i].weight = v })} />
+          <span className="small dim">{unit}</span>
+          <button className="iconbtn" aria-label={t('Remove')} disabled={rows.length < 2} style={{ color: 'var(--red)', marginLeft: 'auto' }}
+            onClick={() => edit(r => { r.splice(i, 1) })}><Icon name="trash" /></button>
+        </div>
+      })}
+    </div>
+    <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 18 }}>
+      <Button size="sm" icon="flame" data-testid="setplan-add-warmup" onClick={() => edit(r => {
+        const at = r.findIndex(x => x.setType !== 'warmup')
+        r.splice(at < 0 ? r.length : at, 0, { setType: 'warmup', reps: 10, weight: half })
+      })}>{t('Add warm-up')}</Button>
+      <Button size="sm" icon="plus" data-testid="setplan-add-set" onClick={() => edit(r => {
+        const last = r.filter(x => x.setType !== 'warmup').pop()
+        r.push(last ? { ...last } : {})
+      })}>{t('Add set')}</Button>
+    </div>
+  </>
+}
+
 function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
   const st = useStore(s => s.S)
   const cardio = isCardio(ex.id)
@@ -504,6 +560,14 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
   // Both default from the dataset and are then whatever the config says — see isBw.
   const bw = !cardio && isBw({ ...c, id: ex.id })
   const perSide = isPerSide(c)
+  const perSet = mode === 'reps' && hasSetPlan({ ...c, mode })
+  // Turning it on starts from the sets you already have, each inheriting everything; turning it
+  // off keeps the working sets and drops the warm-ups, which a flat config cannot express.
+  const setPerSet = on => setC(x => {
+    if (on) return { ...x, setPlan: Array.from({ length: Math.max(1, x.sets || 3) }, () => ({})) }
+    const { setPlan, ...rest } = x
+    return { ...rest, sets: Math.max(1, (setPlan || []).filter(r => r.setType !== 'warmup').length || rest.sets || 1) }
+  })
   // A range exists only when a bottom is set below the top; `reps` is always the top.
   // In an import draft an alternative can still be a `{ name }` waiting to be resolved; it is
   // kept and shown so the decision is made here rather than lost on save.
@@ -538,6 +602,10 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
       const typed = Math.max(1, Math.round(c.reps) || 10)
       const reps = perSide ? Math.ceil(typed / 2) * 2 : typed
       const out = { sets, mode: 'reps', reps, weight: Math.max(0, c.weight || 0), ...flags, ...(perSide ? { side: true } : {}), ...prog }
+      if (perSet) {
+        out.setPlan = c.setPlan.map(r => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined && v !== null)))
+        out.sets = out.setPlan.length
+      }
       // Stored only when it is actually a range: a bottom equal to the top is a single target,
       // and writing it would put a field into every plan file that says nothing.
       if (c.repsMin > 0) {
@@ -571,7 +639,7 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
         <Stepper label={t('Seconds')} value={c.sec} step={5} decimal={false} onChange={v => setC(x => ({ ...x, sec: v }))} />
         <Stepper label={t('Weight ({0})', st.unit)} value={c.weight} step={2.5} onChange={v => setC(x => ({ ...x, weight: v }))} />
       </> : <>
-        <Stepper label={t('Sets')} value={c.sets} step={1} decimal={false} onChange={v => setC(x => ({ ...x, sets: v }))} />
+        {!perSet && <Stepper label={t('Sets')} value={c.sets} step={1} decimal={false} onChange={v => setC(x => ({ ...x, sets: v }))} />}
         <Stepper label={ranged ? t('Reps to') : t('Reps')} value={c.reps} step={perSide ? 2 : 1} decimal={false} onChange={v => setC(x => ({ ...x, reps: v }))} />
         {/* On bodyweight work the weight stepper is the click #32 is about, so it is not here
             until there is a belt to describe — see the added-weight row below. */}
@@ -581,6 +649,14 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
     {mode === 'time' && !bw && <div className="small dim" style={{ marginBottom: 18 }}>
       {t('A timer runs while you hold the set. Leave the weight at 0 for bodyweight holds.')}
     </div>}
+    {/* Most exercises are "3 × 8–12" and never open this. */}
+    {mode === 'reps' && <div className="sect-b" style={{ marginBottom: perSet ? 10 : 18 }}>
+      <Row icon="flame" iconTint="var(--orange)" title={t('Configure sets individually')}
+        subtitle={perSet ? t('Sets you leave alone follow the numbers above.') : t('Warm-ups, a top set, back-offs.')}>
+        <Switch checked={perSet} data-testid="setplan-toggle" onChange={setPerSet} />
+      </Row>
+    </div>}
+    {perSet && <SetPlanRows c={c} setC={setC} unit={st.unit} />}
     {/* ---------- alternatives ---------- */}
     {/* Not a screen of its own: the list belongs to this exercise and is two taps from it.
         Adding one here only offers it during a workout — it never replaces the exercise. */}
@@ -1229,7 +1305,7 @@ function SwapExercise({ entryIdx, close }) {
         plan,
         // Built for the exercise you are ACTUALLY doing, so the row opens at the weight you
         // last used on IT — which is the whole reason the sets cannot simply carry over.
-        sets: applyPrescription(buildSets(s, cfg), plan)
+        sets: applyPrescription(buildSets(s, cfg), plan, cfg)
       }
       delete fresh.target.id
       // Work already logged belongs to the exercise it was logged on. If any set is checked
@@ -1347,7 +1423,7 @@ export function beginWorkout(routineId, bw, opts) {
   // kept on the entry purely so the workout can explain the number it chose.
   const entries = list.map(cfg => {
     const plan = nextPrescription(st, cfg, r)
-    return { id: cfg.id, sg: cfg.sg, target: { ...cfg }, plan, sets: applyPrescription(buildSets(st, cfg), plan) }
+    return { id: cfg.id, sg: cfg.sg, target: { ...cfg }, plan, sets: applyPrescription(buildSets(st, cfg), plan, cfg) }
   })
   update(s => {
     s.active = { id: uid(), d: todayISO(), start: Date.now(), routineId, name: (opts && opts.name) || (r ? r.name : t('Freestyle')), bw: bw || null, cur: 0, entries }

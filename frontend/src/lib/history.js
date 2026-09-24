@@ -136,6 +136,17 @@ export function exLine(cfg, unit) {
   const load = cfg.weight ? ' · ' + (isBw(cfg) ? '+' : '') + fmtNum(cfg.weight) + ' ' + unit : ''
   if (mode === 'cardio') return `${n} × ${cfg.min || 20} min @ ${fmtNum(cfg.speed || 8)} km/h`
   if (mode === 'time') return `${n} × ${fmtSec(cfg.sec || 45)}${load}`
+  // A per-set plan reads as its working sets, with warm-ups counted in front: "2W + 3 × 6–12 · 60–70 kg".
+  if (hasSetPlan(cfg)) {
+    const rows = planRows(cfg)
+    const work = workingRows(cfg).length ? workingRows(cfg) : rows
+    const span = (a, b, f) => (a === b ? f(a) : `${f(a)}–${f(b)}`)
+    const lo = Math.min(...work.map(r => r.repsMin || r.reps || 0)), hi = Math.max(...work.map(r => r.reps || 0))
+    const wl = Math.min(...work.map(r => r.weight)), wh = Math.max(...work.map(r => r.weight))
+    const kg = wh > 0 ? ' · ' + (isBw(cfg) ? '+' : '') + span(wl, wh, fmtNum) + ' ' + unit : ''
+    const wu = rows.length - workingRows(cfg).length
+    return `${wu ? wu + 'W + ' : ''}${work.length} × ${span(lo, hi, String)}${kg}`
+  }
   // This is the line with room for it, so the split is spelled out: "3 × 16 · 8/side".
   const split = isPerSide(cfg) ? ' · ' + t('{0}/side', fmtNum(sideReps(cfg.reps))) : ''
   // A range reads as a range ("3 × 8–12"); a target of one collapses back to "3 × 10", which
@@ -187,6 +198,33 @@ export function repRange(cfg) {
   const min = c.repsMin > 0 ? Math.min(c.repsMin, max) : max
   return { min, max }
 }
+
+// Per-set planning (warm-ups, a top set, back-offs). `cfg.setPlan` is an optional list of rows,
+// each an OVERRIDE of the exercise's own fields: whatever a row leaves out falls back to
+// reps/repsMin/weight, which are never rewritten from the rows and stay what an older build —
+// or a routine without a plan — reads. reps and repsMin fall back as a pair, so a row that says
+// "12" is a single target rather than inheriting the exercise's lower bound. Reps work only.
+export const hasSetPlan = cfg =>
+  !!(cfg && Array.isArray(cfg.setPlan) && cfg.setPlan.length && modeOf(cfg) === 'reps')
+
+/** The rows a session is built from, with fallbacks applied. One row per set, plan or not. */
+export function planRows(cfg) {
+  const c = cfg || {}
+  const pair = (reps, lo) => ({ reps, ...(lo > 0 && lo < reps ? { repsMin: lo } : {}) })
+  const base = { ...pair(c.reps, c.repsMin), weight: c.weight || 0 }
+  if (!hasSetPlan(c)) return Array.from({ length: Math.max(1, c.sets || 1) }, () => ({ setType: 'working', ...base }))
+  return c.setPlan.map(row => {
+    const r = row || {}
+    const own = r.reps > 0 || r.repsMin > 0
+    const reps = own ? (r.reps > 0 ? r.reps : r.repsMin) : base.reps
+    return {
+      setType: r.setType === 'warmup' ? 'warmup' : 'working',
+      ...(own ? pair(reps, r.repsMin) : pair(reps, base.repsMin)),
+      weight: typeof r.weight === 'number' && r.weight >= 0 ? r.weight : base.weight
+    }
+  })
+}
+const workingRows = cfg => planRows(cfg).filter(r => r.setType === 'working')
 
 export function lastEntryFor(S, exId) {
   const ws = (S && S.workouts) || []
@@ -288,6 +326,17 @@ export function buildSets(S, cfg) {
     }
     return sets
   }
+  // A planned scheme: one set per row, warm-ups marked as such so every counter downstream
+  // already leaves them out. Last session's set at the same position carries over only when it
+  // was the same kind of set; the "top weight" memory (exWeights) is one number and would flatten
+  // a top set and its back-offs into one, so it is not consulted here.
+  if (hasSetPlan(cfg)) return planRows(cfg).map((row, i) => {
+    const prev = last && last.sets[i]
+    const carry = prev && prev.r > 0 && setTypeOf(prev) === row.setType ? prev : null
+    const s = { w: carry ? carry.w : row.weight, r: carry ? carry.r : row.reps, done: false }
+    if (row.setType === 'warmup') s.setType = 'warmup'
+    return s
+  })
   const conf = S.exWeights[cfg.id]
   for (let i = 0; i < n; i++) {
     const prev = prevAt(i)

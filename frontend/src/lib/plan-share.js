@@ -9,7 +9,7 @@
 //     a page break — each exercise, and each routine that fits, stays in one place.
 
 import { EXIDX, isBodyweightEq } from './exercises.js'
-import { modeOf, fmtSec, isBw, isPerSide, sideReps } from './history.js'
+import { modeOf, fmtSec, isBw, isPerSide, sideReps, hasSetPlan, exLine } from './history.js'
 import { todayISO, DAYN, fmtNum, exCount } from './format.js'
 import { t } from './i18n.js'
 
@@ -45,6 +45,8 @@ function cleanEx(e) {
   if (e.repsMin != null) o.repsMin = e.repsMin
   if (e.repsMax != null) o.repsMax = e.repsMax
   if (e.sg) o.sg = e.sg
+  // A per-set plan is the prescription itself; a file without it would hand over flat sets.
+  if (hasSetPlan(e)) o.setPlan = e.setPlan.map(r => ({ ...r }))
   // The swaps you are willing to make travel with the plan: a shared routine that arrives
   // without them makes you rebuild the list the first time a machine is busy.
   if (Array.isArray(e.alternatives) && e.alternatives.length) o.alternatives = [...e.alternatives]
@@ -113,7 +115,7 @@ export function parsePlan(raw) {
 const LB_PER_KG = 2.2046226218
 
 const round1 = v => Math.round(v * 10) / 10
-const convWeight = (w, from, to) => {
+export const convWeight = (w, from, to) => {
   if (!(w > 0) || !from || from === to) return w || 0
   return round1(to === 'kg' ? w / LB_PER_KG : w * LB_PER_KG)
 }
@@ -149,6 +151,7 @@ function scheme(e, unit) {
     const body = `${e.min || 20} min @ ${fmtNum(e.speed || 8)} km/h`
     return sets > 1 ? `${sets} × ${body}` : body
   }
+  if (hasSetPlan(e)) return exLine(e, unit)
   let s = mode === 'time' ? `${sets} × ${fmtSec(e.sec || 45)}` : `${sets} × ${e.reps ?? 10}`
   if (e.weight) s += ` · ${isBw(e) ? '+' : ''}${fmtNum(e.weight)} ${unit}`
   // A printed plan is read at the rack, so the split earns its four characters.

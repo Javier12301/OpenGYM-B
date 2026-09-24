@@ -16,7 +16,7 @@
 //   · fewer sets than prescribed                       → miss
 // So a session that fell apart can never advance the load as though it had succeeded.
 
-import { modeOf, repStep, countsForProgress, setResultOf } from './history.js'
+import { modeOf, repStep, countsForProgress, setResultOf, setTypeOf, hasSetPlan, planRows } from './history.js'
 import { EXIDX } from './exercises.js'
 
 export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'time']
@@ -105,7 +105,10 @@ export function readSession(entry, fallback) {
   // the prescription: counted, it either pads the set count until a short session looks
   // complete, or drags the minimum rep count down until a good one looks like a miss.
   const sets = ((entry && entry.sets) || []).filter(countsForProgress)
-  const planned = target.sets || sets.length
+  // A per-set plan is judged set by set against its own working rows; its warm-ups were never
+  // part of the count, so two planned warm-ups cannot make a complete session read as short.
+  const goals = hasSetPlan(target) ? planRows(target).filter(r => r.setType === 'working').map(r => r.reps || 0) : null
+  const planned = goals ? goals.length : (target.sets || sets.length)
   const enough = sets.length >= planned
   // A set explicitly marked failed is a miss even if the reps on it reach the target — that
   // is the whole point of the mark. Reading it as 0 makes every downstream `>= goal` false.
@@ -121,7 +124,7 @@ export function readSession(entry, fallback) {
       ok: goal > 0 && enough && held.length > 0 && held.every(h => h >= goal)
     }
   }
-  const goal = target.reps || 0
+  const goal = target.reps || (goals && goals[0]) || 0
   const reps = sets.map(s => val(s, 'r'))
   return {
     mode, goal, reps,
@@ -129,7 +132,7 @@ export function readSession(entry, fallback) {
     count: reps.length,                                   // the dimension bodyweight work grows (#33)
     low: reps.length ? Math.min(...reps) : 0,
     amrap: reps.length ? reps[reps.length - 1] : 0,       // Greyskull's final set
-    ok: goal > 0 && enough && reps.length > 0 && reps.every(r => r >= goal)
+    ok: goal > 0 && enough && reps.length > 0 && reps.every((r, i) => r >= (goals ? (goals[i] ?? goal) : goal))
   }
 }
 
@@ -253,20 +256,28 @@ export function nextPrescription(S, cfg, routine) {
  * Apply a prescription to freshly built sets. Only the fields the policy actually decided
  * are touched, and only on sets that have not been logged yet.
  */
-export function applyPrescription(sets, p) {
+export function applyPrescription(sets, p, cfg) {
   if (!p || p.kind === 'off' || p.kind === 'first') return sets
+  // Warm-ups are a ramp to the work, not the work: a prescription never touches them.
+  const open = s => !s.done && setTypeOf(s) !== 'warmup'
+  // A per-set plan moves as a whole — the new weight lands on its heaviest working set and every
+  // other working set keeps its distance from it, so a top set and its back-offs stay a top set
+  // and back-offs. Its rows own their reps and their count, so the policy does not rewrite those.
+  // ponytail: per-set plans progress by weight only; per-row rep targets are not re-aimed.
+  const perSet = hasSetPlan(cfg)
+  const top = Math.max(0, ...sets.filter(open).map(s => s.w || 0))
   const out = sets.map(s => {
-    if (s.done) return s
+    if (!open(s)) return s
     const o = { ...s }
-    if (p.weight != null) o.w = p.weight
-    if (p.reps != null) o.r = p.reps
+    if (p.weight != null) o.w = perSet ? Math.max(0, Math.round((p.weight + (s.w || 0) - top) * 100) / 100) : p.weight
+    if (p.reps != null && !perSet) o.r = p.reps
     if (p.sec != null) o.sec = p.sec
     return o
   })
   // A policy that decided on a set count gets to grow the list — bodyweight progression adds
   // a set where a barbell would have added a plate. Only ever upwards, and only by copying a
   // row that is already there: a session in progress must not lose a set it has logged.
-  if (p.sets > out.length) {
+  if (p.sets > out.length && !perSet) {
     const seed = out[out.length - 1]
     while (out.length < p.sets) out.push({ ...seed, done: false })
   }

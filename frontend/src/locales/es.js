@@ -719,4 +719,10 @@ export default {
   'Search routines': 'Buscar rutinas',
   'Open collection': 'Abrir colección',
   'No routines match “{0}”.': 'Ninguna rutina coincide con «{0}».',
+  // Per-set plan
+  'Work': 'Trabajo',
+  'Add warm-up': 'Añadir calentamiento',
+  'Configure sets individually': 'Configurar series individualmente',
+  'Sets you leave alone follow the numbers above.': 'Las series que no toques siguen los valores de arriba.',
+  'Warm-ups, a top set, back-offs.': 'Calentamientos, top set, back-offs.',
 }
