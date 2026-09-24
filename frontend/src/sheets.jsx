@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
-import { EXDB, EXIDX, BODYPARTS, isCardio, isBodyweightEq, allExercises, equipmentOf } from './lib/exercises.js'
+import { EXDB, EXIDX, BODYPARTS, isCardio, isBodyweightEq, allExercises, equipmentOf, exOr } from './lib/exercises.js'
 import { fmtDate, fmtNum, fmtVol, fmtDur, durPart, todayISO, uid, exCount, DAYN, MONTHS_LONG, ACCENTS } from './lib/format.js'
-import { lastEntryFor, bestWeightFor, buildSets, effectiveRoutineId, workoutVolume, setsDone, setsDoneActive, lastBW, supersetUnits, unitOf, setLabel, defaultConfig, cleanupSg, modeOf, effortOf, isBw, isPerSide, sideReps } from './lib/history.js'
+import { lastEntryFor, bestWeightFor, buildSets, effectiveRoutineId, workoutVolume, setsDone, setsDoneActive, lastBW, supersetUnits, unitOf, setLabel, defaultConfig, cleanupSg, modeOf, effortOf, isBw, isPerSide, sideReps, setTypeOf, setResultOf, countsForPR, prsForEntry } from './lib/history.js'
 import { beep, vibrate } from './lib/sound.js'
 import { t, instrFor, getLang, INSTR_LANGS } from './lib/i18n.js'
 import { nav } from './lib/nav.js'
@@ -16,10 +16,14 @@ import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
 import { parseImport, mergeImport } from './lib/import-csv.js'
-import { buildPlanBundle, parsePlan, mergePlan, printPlan } from './lib/plan-share.js'
+import { buildPlanBundle, parsePlan, mergePlan, printPlan, parseAnyPlan, applyResolutions } from './lib/plan-share.js'
+import { llmPrompt } from './lib/llm-prompt.js'
+import { periodRange, selectWorkouts, toCSV, toJSON, toMarkdown } from './lib/export-history.js'
 import { estimate1RM, best1RM, is1RMRecord, REP_CAP } from './lib/onerm.js'
+import { matchesExerciseQuery } from './lib/search.js'
+import { weekOf, activePlan, switchPlan, addPlan, removePlan } from './lib/plans.js'
 import { nextPrescription, applyPrescription, policyFor, defaultIncrement, POLICIES_FOR, POLICY_NAME, POLICY_DESC, MAX_BW_SETS } from './lib/progression.js'
-import { MOBILE, shareExport } from './lib/mobile.js'
+import { MOBILE, shareExport, copyText } from './lib/mobile.js'
 
 const S = () => useStore.getState().S
 const update = (...a) => useStore.getState().update(...a)
@@ -47,7 +51,7 @@ export function loadStarterPlan() {
   const [push, pull, legs] = starterRoutines()
   update(st => {
     st.routines.push(push, pull, legs)
-    st.week[1] = push.id; st.week[3] = pull.id; st.week[5] = legs.id
+    const wk = weekOf(st); wk[1] = push.id; wk[3] = pull.id; wk[5] = legs.id
   })
   toast(t('Starter plan loaded — Mon Push · Wed Pull · Fri Legs'))
 }
@@ -112,6 +116,9 @@ function BwSheet({ required, onDone, close }) {
     {required && <>
       <div style={{ height: 8 }} /><Button variant="ghost" className="dim" onClick={() => { close(); onDone && onDone(null) }}>{t('Start without weighing in')}</Button>
       <div style={{ height: 2 }} /><Button variant="ghost" className="dim" icon="reset" onClick={() => { close(); nav('/workout') }}>{t('Choose a different workout')}</Button>
+      {/* A weight can be required to *record* one; it can never be required to leave. Cancelling
+          logs nothing, starts nothing and leaves `active` exactly as it was. */}
+      <div style={{ height: 2 }} /><Button variant="ghost" className="dim" data-testid="cancel-weighin" onClick={close}>{t('Cancel')}</Button>
     </>}
     {!required && recent.length > 0 && <>
       <h4 className="sec">{t('Recent weigh-ins')}</h4>
@@ -126,7 +133,11 @@ function BwSheet({ required, onDone, close }) {
   </>
 }
 export function bwSheet(opts = {}) {
-  const h = ui().openSheet(close => <BwSheet {...opts} close={close} />, { locked: !!opts.required })
+  // Deliberately not `locked`. It used to be, which is why the pre-workout weigh-in could not
+  // be dismissed by the backdrop, a swipe or the back button: the flow demanded a number
+  // before it would let go of the screen. Backing out is now a normal dismissal and simply
+  // never calls `onDone`, so no weight is logged and no workout starts.
+  const h = ui().openSheet(close => <BwSheet {...opts} close={close} />)
   return h
 }
 
@@ -418,11 +429,9 @@ function ExercisePicker({ onPick, close }) {
   const [bp, setBp] = useState('')          // '' = all, '★' = chosen, else a body part
   const [eq, setEq] = useState('')          // '' = any equipment
   const [shown, setShown] = useState(50)
-  const ql = q.toLowerCase().trim()
   const all = allExercises(st)
   let base = all.filter(e =>
-    (bp === '★' ? usage[e.id] : (!bp || e.bp === bp)) &&
-    (!ql || e.n.toLowerCase().includes(ql) || e.tg.includes(ql) || e.eq.includes(ql) || (e.desc || '').toLowerCase().includes(ql)))
+    (bp === '★' ? usage[e.id] : (!bp || e.bp === bp)) && matchesExerciseQuery(e, q))
   if (bp === '★') base = [...base].sort((a, b) => (usage[b.id] - usage[a.id]) || (a.n < b.n ? -1 : 1))
   const eqOpts = equipmentOf(base)
   // Drop the equipment filter if the search narrowed it away, so you never hit a dead end.
@@ -432,7 +441,7 @@ function ExercisePicker({ onPick, close }) {
   return <>
     <h3>{t('Add exercise')}</h3>
     <div className="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
-      <input className="input" placeholder={t('Search {0} exercises…', all.length)} value={q} onChange={e => { setQ(e.target.value); setShown(50) }} /></div>
+      <input className="input" data-testid="exercise-search" placeholder={t('Search {0} exercises…', all.length)} value={q} onChange={e => { setQ(e.target.value); setShown(50) }} /></div>
     <div className="chips" style={{ margin: eqOpts.length > 1 ? '10px 0 6px' : '10px 0' }}>
       {chosenCount > 0 && <button className={'chip' + (bp === '★' ? ' on' : '')} onClick={() => { setBp('★'); setEq(''); setShown(50) }}><Icon name="starFill" style={{ fontSize: 12, display: 'inline-block', marginRight: 4, verticalAlign: '-1px' }} />{t('Chosen')} ({chosenCount})</button>}
       <button className={'chip nocap' + (!bp ? ' on' : '')} onClick={() => { setBp(''); setEq(''); setShown(50) }}>{t('All')}</button>
@@ -479,8 +488,6 @@ function ProgressionFields({ ex, mode, c, setC, routine, unit }) {
     {active !== 'off' && <div className="row cfgrow" style={{ marginBottom: 18 }}>
       <Stepper label={mode === 'time' ? t('Step (seconds)') : t('Step ({0})', unit)} value={inc}
         step={mode === 'time' ? 5 : 1.25} decimal={mode !== 'time'} onChange={v => setC(x => ({ ...x, inc: v }))} />
-      {active === 'double' && <Stepper label={t('Reps from')} value={c.repsMin || Math.max(1, (c.reps || 10) - 2)}
-        step={1} decimal={false} onChange={v => setC(x => ({ ...x, repsMin: v }))} />}
     </div>}
   </>
 }
@@ -495,6 +502,10 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
   // Both default from the dataset and are then whatever the config says — see isBw.
   const bw = !cardio && isBw({ ...c, id: ex.id })
   const perSide = isPerSide(c)
+  // A range exists only when a bottom is set below the top; `reps` is always the top.
+  const alts = alternativesOf(c)
+  const ranged = c.repsMin > 0 && c.repsMin < (c.reps || 0)
+  const repsFrom = c.repsMin || Math.max(1, (c.reps || 10) - 2)
   // Keep whatever the other mode already had (sets, weight) and fill only what is missing.
   const setMode = m => setC(x => ({ ...defaultConfig(ex.id, m), ...x, mode: m }))
   const save = () => {
@@ -512,6 +523,8 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
     // rather than carrying a flag nothing downstream can read.
     const flags = {}
     if (bw !== isBodyweightEq(ex.id)) flags.bodyweight = bw
+    // Written only when there is one, so a plan file gains nothing it does not need.
+    if (alts.length) flags.alternatives = alts
     if (cardio) onSave({ sets, min: Math.max(1, Math.round(c.min) || 20), speed: Math.max(0, c.speed || 8) })
     else if (mode === 'time') onSave({ sets, mode: 'time', sec: Math.max(1, Math.round(c.sec) || 45), weight: Math.max(0, c.weight || 0), ...flags, ...prog })
     else {
@@ -520,7 +533,12 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
       const typed = Math.max(1, Math.round(c.reps) || 10)
       const reps = perSide ? Math.ceil(typed / 2) * 2 : typed
       const out = { sets, mode: 'reps', reps, weight: Math.max(0, c.weight || 0), ...flags, ...(perSide ? { side: true } : {}), ...prog }
-      if (policyFor({ ...c, id: ex.id }, routine, 'reps') === 'double') out.repsMin = Math.min(reps, Math.max(1, Math.round(c.repsMin) || Math.max(1, reps - 2)))
+      // Stored only when it is actually a range: a bottom equal to the top is a single target,
+      // and writing it would put a field into every plan file that says nothing.
+      if (c.repsMin > 0) {
+        const lo = Math.min(reps, Math.max(1, Math.round(c.repsMin)))
+        if (lo < reps) out.repsMin = perSide ? Math.ceil(lo / 2) * 2 : lo
+      }
       // A ceiling below the working reps would tell you to add a set on day one.
       if (bw && !(out.weight > 0) && c.repsMax > 0) out.repsMax = Math.max(reps, Math.round(c.repsMax))
       onSave(out)
@@ -549,7 +567,7 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
         <Stepper label={t('Weight ({0})', st.unit)} value={c.weight} step={2.5} onChange={v => setC(x => ({ ...x, weight: v }))} />
       </> : <>
         <Stepper label={t('Sets')} value={c.sets} step={1} decimal={false} onChange={v => setC(x => ({ ...x, sets: v }))} />
-        <Stepper label={t('Reps')} value={c.reps} step={perSide ? 2 : 1} decimal={false} onChange={v => setC(x => ({ ...x, reps: v }))} />
+        <Stepper label={ranged ? t('Reps to') : t('Reps')} value={c.reps} step={perSide ? 2 : 1} decimal={false} onChange={v => setC(x => ({ ...x, reps: v }))} />
         {/* On bodyweight work the weight stepper is the click #32 is about, so it is not here
             until there is a belt to describe — see the added-weight row below. */}
         {!bw && <Stepper label={t('Weight ({0})', st.unit)} value={c.weight} step={2.5} onChange={v => setC(x => ({ ...x, weight: v }))} />}
@@ -558,12 +576,46 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
     {mode === 'time' && !bw && <div className="small dim" style={{ marginBottom: 18 }}>
       {t('A timer runs while you hold the set. Leave the weight at 0 for bodyweight holds.')}
     </div>}
+    {/* ---------- alternatives ---------- */}
+    {/* Not a screen of its own: the list belongs to this exercise and is two taps from it.
+        Adding one here only offers it during a workout — it never replaces the exercise. */}
+    {!cardio && <>
+      <h4 className="sec">{t('Alternatives')}</h4>
+      <div className="muted small" style={{ marginBottom: 8 }}>{t('Offered when this one is taken. Your sets are always logged against what you actually do.')}</div>
+      {alts.length > 0 && <div className="list" style={{ marginBottom: 8 }}>
+        {alts.map(id => { const a = exOr(id); return <div key={id} className="item" data-testid="exercise-alternative">
+          <Thumb ex={a} />
+          <div className="grow"><div className="tt capitalize">{a.n}</div><div className="ss">{t(a.tg || a.bp || '')}</div></div>
+          <button className="iconbtn" aria-label={t('Remove')} style={{ color: 'var(--red)' }}
+            onClick={() => setC(x => ({ ...x, alternatives: alts.filter(v => v !== id) }))}><Icon name="trash" /></button>
+        </div> })}
+      </div>}
+      <Button icon="plus" data-testid="add-alternative" onClick={() => exercisePicker(alt => {
+        if (alt.id !== ex.id) setC(x => ({ ...x, alternatives: [...alts.filter(v => v !== alt.id), alt.id] }))
+      })}>{t('Add an alternative')}</Button>
+      <div style={{ height: 14 }} />
+    </>}
     {/* ---------- bodyweight + per side (issues #31/#32/#33) ---------- */}
     {!cardio && <div className="sect-b" style={{ marginBottom: 8 }}>
       <Row icon="figureStrength" iconTint="var(--acc)" title={t('Bodyweight')}
         subtitle={bw ? t('No weight to enter — just log the reps.') : t('Ask for a weight on every set.')}>
         <Switch checked={bw} onChange={v => setC(x => ({ ...x, bodyweight: v, weight: v ? 0 : x.weight }))} />
       </Row>
+      {/* A rep range is the normal way hypertrophy work is written ("3 x 8-12"): you stay at the
+          weight until the top of the range is clean everywhere, then add load and drop back to
+          the bottom. Only the bottom is stored — `reps` is still the top, which is exactly the
+          shape the double-progression policy already read, so no existing plan changes meaning
+          and nothing had to be migrated. */}
+      {mode === 'reps' && <Row icon="chartLine" iconTint="var(--yellow)" title={t('Rep range')}
+        subtitle={ranged ? t('Work up from {0} to {1} reps.', repsFrom, c.reps || 0) : t('A single rep target.')}>
+        <Switch checked={ranged} data-testid="rep-range" onChange={v => setC(x => ({ ...x, repsMin: v ? Math.max(1, (x.reps || 10) - 2) : undefined }))} />
+      </Row>}
+      {mode === 'reps' && ranged && <div className="row cfgrow" style={{ margin: '10px 0 4px' }}>
+        <Stepper label={t('Reps from')} value={repsFrom} step={perSide ? 2 : 1} decimal={false}
+          data-testid="rep-min" onChange={v => setC(x => ({ ...x, repsMin: v }))} />
+        <Stepper label={t('Reps to')} value={c.reps} step={perSide ? 2 : 1} decimal={false}
+          data-testid="rep-max" onChange={v => setC(x => ({ ...x, reps: v }))} />
+      </div>}
       {mode === 'reps' && <Row icon="shuffle" iconTint="var(--blue)" title={t('Reps per side')}
         subtitle={perSide ? t('You still log the total: {0} is {1} per side.', c.reps || 0, fmtNum(sideReps(c.reps))) : t('For lunges, single-arm rows and the like.')}>
         {/* Turning it on rounds the target up to an even number, since half of an odd
@@ -667,6 +719,9 @@ function PlanTools({ close }) {
     <h4 className="sec">{t('Got a plan from a friend?')}</h4>
     <Button variant="ghost" icon="folder" onClick={() => fileRef.current?.click()}>{t('Import a plan file')}</Button>
     <input ref={fileRef} type="file" accept="application/json,.json" onChange={pickFile} hidden />
+    <h4 className="sec">{t('Built a plan with an AI?')}</h4>
+    <Button variant="ghost" icon="sparkles" data-testid="import-routine-open" onClick={() => { close(); importRoutineSheet() }}>{t('Import a routine')}</Button>
+    <div className="dim small" style={{ margin: '7px 2px 0', lineHeight: 1.4 }}>{t('Copy the instructions into any AI, paste back what it writes. Nothing is sent anywhere — you review everything before it is imported.')}</div>
   </>
 }
 
@@ -734,7 +789,7 @@ export const dayOverrideSheet = iso => ui().openSheet(close => <DayOverride iso=
 
 function DayAssign({ day, close }) {
   const st = useStore(s => s.S)
-  const set = v => { update(s => { if (v) s.week[day] = v; else delete s.week[day] }); close() }
+  const set = v => { update(s => { const wk = weekOf(s); if (v) wk[day] = v; else delete wk[day] }); close() }
   return <>
     <h3>{t(DAYN[day])}</h3>
     <div className="list">
@@ -873,6 +928,391 @@ export function WorkoutRow({ w, onClick }) {
   </div>
 }
 
+/* ============================ export history ============================ */
+// Your training log, in a form something else can read: a spreadsheet, a script, or an LLM you
+// paste it into. No account details, no ids, no settings — just what you lifted and when.
+//
+// There is no AI here and there is no upload. "Copy for AI" puts text on the clipboard; where
+// it goes next is entirely your decision.
+const PERIODS = [
+  ['month', 'This month'],
+  ['30d', 'Last 30 days'],
+  ['3m', 'Last 3 months'],
+  ['custom', 'Custom'],
+]
+function ExportHistory({ close }) {
+  const st = useStore(s => s.S)
+  const [period, setPeriod] = useState('30d')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState(todayISO())
+  const range = periodRange(period, { from, to })
+  const picked = selectWorkouts(st, range)
+  const sets = picked.reduce((n, w) => n + w.entries.reduce((m, e) => m + e.sets.filter(x => x.done).length, 0), 0)
+
+  const save = async (text, ext, mime) => {
+    const name = 'opengym-history-' + range.from + '-to-' + range.to + '.' + ext
+    // Same split the plan export already uses: WKWebView cannot do a blob-URL download, so on
+    // mobile it goes out through the OS share sheet instead.
+    if (MOBILE) { try { await shareExport(text, name) } catch (e) { /* dismissed */ } return }
+    const blob = new Blob([text], { type: mime })
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href)
+    toast(t('Saved {0}', name))
+  }
+  const copyMd = async () => {
+    const ok = await copyText(toMarkdown(st, picked, range))
+    toast(ok ? t('Copied — paste it into any AI') : t('Could not copy — select the text manually'))
+  }
+
+  return <>
+    <h3>{t('Export training history')}</h3>
+    <div className="muted small">{t('Nothing is uploaded. What you do with the file is up to you.')}</div>
+    <h4 className="sec">{t('Period')}</h4>
+    <div className="sect-b" style={{ marginBottom: 8 }}>
+      <SelectRow title={t('Range')} sheetTitle={t('Period')} value={period} onChange={setPeriod}
+        options={PERIODS.map(([v, l]) => ({ value: v, label: t(l) }))} />
+    </div>
+    {period === 'custom' && <div className="row cfgrow" style={{ marginBottom: 10, gap: 8 }}>
+      <label className="grow"><div className="small dim">{t('From')}</div>
+        <input className="input" type="date" data-testid="export-from" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
+      <label className="grow"><div className="small dim">{t('To')}</div>
+        <input className="input" type="date" data-testid="export-to" value={to} min={from} onChange={e => setTo(e.target.value)} /></label>
+    </div>}
+    <div className="small dim" style={{ margin: '2px 2px 14px' }}>
+      {t('{0} — {1}', range.from, range.to)} · {t('{0} workouts', picked.length)} · {t('{0} sets', sets)}
+    </div>
+
+    <Button variant="primary" icon="sparkles" data-testid="export-copy" disabled={!picked.length} onClick={copyMd}>{t('Copy for AI')}</Button>
+    <div className="dim small" style={{ margin: '7px 2px 0', lineHeight: 1.4 }}>{t('A compact readable summary — the format to paste into a chat.')}</div>
+    <div style={{ height: 12 }} />
+    <Button icon="download" data-testid="export-csv" disabled={!picked.length}
+      onClick={() => save(toCSV(st, picked), 'csv', 'text/csv')}>{t('Download CSV')}</Button>
+    <div style={{ height: 8 }} />
+    <Button icon="download" data-testid="export-json" disabled={!picked.length}
+      onClick={() => save(JSON.stringify(toJSON(st, picked, range), null, 2), 'json', 'application/json')}>{t('Download JSON')}</Button>
+    {!picked.length && <div className="dim small" style={{ margin: '12px 2px 0' }}>{t('No workouts in this period.')}</div>}
+  </>
+}
+export const exportHistorySheet = () => ui().openSheet(close => <ExportHistory close={close} />)
+
+/* ============================ import from an LLM ============================ */
+// Nothing an LLM produced is ever written straight into your plan. The preview IS the feature:
+// it says what was understood, what was not, and lets you decide the difference. The weekly
+// calendar stays untouched unless you explicitly tick it.
+function ImportPreview({ bundle, close }) {
+  const st = useStore(s => s.S)
+  const [choices, setChoices] = useState({})
+  const [schedule, setSchedule] = useState(false)
+  const unresolved = bundle.unresolved || []
+  const settled = unresolved.filter((_, i) => choices[i]).length
+  const final = applyResolutions(bundle, choices, st.unit)
+
+  const doImport = () => {
+    close()
+    update(s => { mergePlan(s, final, { schedule }) })
+    nav('/plan')
+    toast(t('{0} routines imported', final.routines.length))
+  }
+  const pick = (i, action, id) => setChoices(c => ({ ...c, [i]: { action, id } }))
+  const label = c => c.action === 'pick' ? t('Using {0}', exOr(c.id).n)
+    : c.action === 'create' ? t('Added as your own exercise') : t('Left out')
+
+  return <>
+    <h3>{t('Review before importing')}</h3>
+    <div className="tiles" style={{ textAlign: 'left' }}>
+      <div className="tile"><div className="l">{t('Routines')}</div><div className="v" style={{ fontSize: '1.1rem' }}>{final.routineCount}</div></div>
+      <div className="tile"><div className="l">{t('Exercises')}</div><div className="v" style={{ fontSize: '1.1rem' }}>{final.exerciseCount}</div></div>
+      <div className="tile"><div className="l">{t('Recognised')}</div><div className="v" style={{ fontSize: '1.1rem' }}>{bundle.exerciseCount}</div></div>
+      <div className="tile"><div className="l">{t('Unresolved')}</div><div className="v" style={{ fontSize: '1.1rem', color: (unresolved.length - settled) ? 'var(--orange)' : undefined }}>{(unresolved.length - settled) || '—'}</div></div>
+    </div>
+
+    {unresolved.length > 0 && <>
+      <h4 className="sec">{t('Not recognised')}</h4>
+      <div className="muted small" style={{ marginBottom: 8 }}>{t('Pick an equivalent, add it as your own exercise, or leave it out.')}</div>
+      {unresolved.map((u, i) => {
+        const c = choices[i]
+        return <div key={i} className="sect-b" data-testid="import-unresolved" style={{ marginBottom: 8, padding: 12 }}>
+          <div className="tt capitalize" style={{ marginBottom: 8 }}>{u.name}</div>
+          {c ? <div className="row between">
+            <span className="small accent">{label(c)}</span>
+            <Button size="sm" variant="ghost" onClick={() => setChoices(x => { const n = { ...x }; delete n[i]; return n })}>{t('Change')}</Button>
+          </div> : <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <Button size="sm" icon="search" onClick={() => exercisePicker(ex => pick(i, 'pick', ex.id))}>{t('Pick an equivalent')}</Button>
+            <Button size="sm" icon="plus" onClick={() => pick(i, 'create')}>{t('Create as my own')}</Button>
+            <Button size="sm" variant="ghost" className="dim" onClick={() => pick(i, 'ignore')}>{t('Ignore')}</Button>
+          </div>}
+        </div>
+      })}
+    </>}
+
+    <h4 className="sec">{t('Routines')}</h4>
+    <div className="list" style={{ marginBottom: 12 }}>
+      {final.routines.map(r => <div key={r.id} className="item">
+        <span className="lrow-i"><Icon name="dumbbell" /></span>
+        <div className="grow"><div className="tt">{r.name}</div><div className="ss">{exCount(r.ex.length)}</div></div>
+      </div>)}
+    </div>
+
+    {/* Unticked by default, and staying that way. Importing a routine is not a reason to
+        overwrite the week you are already training: that is a separate decision, so it gets a
+        separate tick. */}
+    <div className="sect-b" style={{ marginBottom: 12 }}>
+      <Row icon="calendar" iconTint="var(--blue)" title={t('Apply the weekly schedule')}
+        subtitle={bundle.scheduledDays ? t('Replaces your current week ({0} days in this file).', bundle.scheduledDays) : t('This file has no weekly schedule.')}>
+        <Switch checked={schedule} data-testid="apply-schedule" disabled={!bundle.scheduledDays}
+          onChange={v => setSchedule(v && !!bundle.scheduledDays)} />
+      </Row>
+    </div>
+
+    <Button variant="primary" icon="download" data-testid="import-confirm" onClick={doImport}>{t('Import {0} routines', final.routineCount)}</Button>
+    <div style={{ height: 8 }} />
+    <Button variant="ghost" className="dim" onClick={close}>{t('Cancel')}</Button>
+  </>
+}
+export const importPreviewSheet = bundle => ui().openSheet(close => <ImportPreview bundle={bundle} close={close} />)
+
+function ImportRoutine({ close }) {
+  const st = useStore(s => s.S)
+  const [text, setText] = useState('')
+  const [err, setErr] = useState('')
+  const load = raw => {
+    try {
+      const bundle = parseAnyPlan(raw, st.unit)
+      close()
+      importPreviewSheet(bundle)
+    } catch (e) {
+      setErr(e.message || t('this isn’t an openGym routine file'))
+    }
+  }
+  const file = e => {
+    const f = e.target.files && e.target.files[0]
+    if (!f) return
+    const rd = new FileReader()
+    rd.onload = () => load(String(rd.result || ''))
+    rd.onerror = () => setErr(t('Could not read that file'))
+    rd.readAsText(f)
+  }
+  const copyInstructions = async () => {
+    const ok = await copyText(llmPrompt(st.unit))
+    toast(ok ? t('Instructions copied — paste them into any AI') : t('Could not copy — select the text manually'))
+  }
+  return <>
+    <h3>{t('Import a routine')}</h3>
+    <div className="muted small">{t('Paste what your AI gave you, or choose a file. Nothing is imported until you have reviewed it.')}</div>
+    <div style={{ height: 10 }} />
+    <Button icon="sparkles" data-testid="copy-ai-instructions" onClick={copyInstructions}>{t('Copy instructions for AI')}</Button>
+    <div style={{ height: 12 }} />
+    <textarea className="input" data-testid="import-routine" rows={7} value={text} spellCheck={false}
+      placeholder={'{ "opengym_routine": 1, ... }'} onChange={e => { setText(e.target.value); setErr('') }} />
+    {err && <div className="small" style={{ color: 'var(--red)', marginTop: 6 }}>{err}</div>}
+    <div style={{ height: 10 }} />
+    <Button variant="primary" disabled={!text.trim()} onClick={() => load(text)}>{t('Review import')}</Button>
+    <div style={{ height: 8 }} />
+    <label className="btn plain" style={{ display: 'block', textAlign: 'center', cursor: 'pointer' }}>
+      {t('Choose a file')}
+      <input type="file" accept=".json,application/json,text/plain" style={{ display: 'none' }} onChange={file} />
+    </label>
+  </>
+}
+export const importRoutineSheet = () => ui().openSheet(close => <ImportRoutine close={close} />)
+
+/* ============================ training plans ============================ */
+// Switching programs changes which routine each weekday resolves to — and nothing else. The
+// plan you leave keeps its own week, every routine stays in the library, and no history moves.
+// That is the whole difference between a program and a folder.
+function PlanPicker({ close }) {
+  const st = useStore(s => s.S)
+  const cur = activePlan(st)
+  const plans = st.plans || []
+  return <>
+    <h3>{t('Training plans')}</h3>
+    <div className="muted small">{t('Switching keeps every plan, routine and workout — only the week changes.')}</div>
+    <div className="list" style={{ marginTop: 10 }}>
+      {plans.map(p => {
+        const days = Object.values(p.week || {}).filter(Boolean).length
+        return <div key={p.id} className="item" data-testid="plan-row" onClick={() => { update(s => { switchPlan(s, p.id) }); close(); toast(t('Switched to {0}', p.name)) }}>
+          <span className="lrow-i"><Icon name="calendar" /></span>
+          <div className="grow"><div className="tt">{p.name}</div>
+            <div className="ss">{t(days === 1 ? '{0} day a week' : '{0} days a week', days)}</div></div>
+          {cur && cur.id === p.id
+            ? <Icon name="check" className="accent" />
+            : plans.length > 1 && <button className="iconbtn" aria-label={t('Delete')} style={{ color: 'var(--red)' }}
+              onClick={e => { e.stopPropagation(); confirmSheet({ title: t('Delete {0}?', p.name), message: t('The plan is removed. Your routines and your history are not touched.'), confirmText: t('Delete'), danger: true, onConfirm: () => update(s => { removePlan(s, p.id) }) }) }}><Icon name="trash" /></button>}
+        </div>
+      })}
+    </div>
+    <div style={{ height: 10 }} />
+    <Button icon="plus" data-testid="add-plan" onClick={() => { close(); renamePlanSheet(null) }}>{t('New plan')}</Button>
+  </>
+}
+export const planPickerSheet = () => ui().openSheet(close => <PlanPicker close={close} />)
+
+// Also the create form — a plan is just a name until you schedule something into it.
+function RenamePlan({ planId, close }) {
+  const st = useStore(s => s.S)
+  const existing = planId ? (st.plans || []).find(p => p.id === planId) : null
+  const [v, setV] = useState(existing ? existing.name : '')
+  const save = () => {
+    const name = v.trim()
+    if (!name) { toast(t('Give it a name')); return }
+    update(s => {
+      if (existing) { const p = s.plans.find(x => x.id === planId); if (p) p.name = name }
+      else { const p = addPlan(s, name); switchPlan(s, p.id) }
+    })
+    close()
+  }
+  return <>
+    <h3>{existing ? t('Rename plan') : t('New plan')}</h3>
+    <input className="input" data-testid="plan-name" autoFocus value={v} placeholder={t('Hypertrophy')}
+      onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') save() }} />
+    <div style={{ height: 14 }} />
+    <Button variant="primary" onClick={save}>{existing ? t('Save') : t('Create plan')}</Button>
+  </>
+}
+export const renamePlanSheet = planId => ui().openSheet(close => <RenamePlan planId={planId} close={close} />)
+
+/* ============================ alternatives ============================ */
+// The machine is taken and you do the dumbbell version instead. The one rule that matters is
+// that the log says what you actually did: the entry's `id` becomes the exercise performed, so
+// the weight, the history, the record and the next prescription all land on it. `plannedId`
+// keeps the provenance so the session can still say what the routine had asked for.
+//
+// Alternatives are stored as plain exercise ids — an ordered short list owned by one routine
+// exercise. A per-alternative config was considered and left out: nothing yet reads it, and a
+// substitute inherits the sets/reps of the slot it fills.
+export const alternativesOf = cfg => ((cfg && cfg.alternatives) || []).filter(id => typeof id === 'string')
+
+function SwapExercise({ entryIdx, close }) {
+  const st = useStore(s => s.S)
+  const A = st.active
+  const entry = A && A.entries[entryIdx]
+  useEffect(() => { if (!entry) close() }, [!entry])
+  if (!entry) return null
+  const planned = entry.plannedId || entry.id
+  const routine = st.routines.find(r => r.id === A.routineId)
+  const slot = routine && (routine.ex || []).find(x => x.id === planned)
+  const saved = alternativesOf(slot).filter(id => id !== entry.id)
+
+  const swap = ex => {
+    close()
+    update(s => {
+      const a = s.active
+      const e = a.entries[entryIdx]
+      const cfg = { ...(e.target || {}), id: ex.id }
+      const plan = nextPrescription(s, cfg, s.routines.find(r => r.id === a.routineId))
+      const fresh = {
+        id: ex.id,
+        sg: e.sg,
+        plannedId: e.plannedId || e.id,
+        substituted: true,
+        target: { ...(e.target || {}), id: undefined },
+        plan,
+        // Built for the exercise you are ACTUALLY doing, so the row opens at the weight you
+        // last used on IT — which is the whole reason the sets cannot simply carry over.
+        sets: applyPrescription(buildSets(s, cfg), plan)
+      }
+      delete fresh.target.id
+      // Work already logged belongs to the exercise it was logged on. If any set is checked
+      // off, the original entry keeps it and the substitute becomes a new entry beside it —
+      // rewriting the finished sets under a different exercise name is exactly the lie this
+      // feature exists to prevent.
+      if (e.sets.some(x => x.done)) {
+        e.sets = e.sets.filter(x => x.done)
+        a.entries.splice(entryIdx + 1, 0, fresh)
+        a.cur = entryIdx + 1
+      } else {
+        a.entries[entryIdx] = fresh
+      }
+    })
+    toast(t('Swapped to {0}', ex.n))
+  }
+
+  return <>
+    <h3>{t('Change exercise')}</h3>
+    <div className="muted small">{t('Your sets are logged against the exercise you actually do.')}</div>
+    {saved.length > 0 && <>
+      <h4 className="sec">{t('Saved alternatives')}</h4>
+      <div className="list">
+        {saved.map(id => { const ex = exOr(id); return <div key={id} className="item" data-testid="exercise-alternative" onClick={() => swap(ex)}>
+          <Thumb ex={ex} />
+          <div className="grow"><div className="tt capitalize">{ex.n}</div><div className="ss">{t(ex.tg || ex.bp || '')}</div></div>
+          <Icon name="chevronRight" className="chev" />
+        </div> })}
+      </div>
+    </>}
+    <div style={{ height: 10 }} />
+    <Button icon="search" onClick={() => { close(); exercisePicker(ex => swap(ex)) }}>{t('Find another exercise')}</Button>
+  </>
+}
+export const swapExerciseSheet = entryIdx => ui().openSheet(close => <SwapExercise entryIdx={entryIdx} close={close} />)
+
+// Offered once the session is over, for a substitute that was not already on the slot's list.
+// "Just for today" is the default-shaped answer: the history already records what happened, and
+// a routine should only change because you said so.
+function KeepAlternative({ subs, close }) {
+  const [done, setDone] = useState({})
+  const keep = (sub, i) => {
+    update(s => {
+      const r = s.routines.find(x => x.id === sub.routineId)
+      const slot = r && (r.ex || []).find(x => x.id === sub.plannedId)
+      if (!slot) return
+      slot.alternatives = [...alternativesOf(slot).filter(id => id !== sub.id), sub.id]
+    })
+    setDone(d => ({ ...d, [i]: true }))
+    toast(t('Saved as an alternative'))
+  }
+  return <>
+    <h3>{t('Keep these for next time?')}</h3>
+    {subs.map((sub, i) => <div key={i} className="sect-b" style={{ marginBottom: 10, padding: 12 }}>
+      <div className="small" style={{ marginBottom: 10 }}>
+        {t('You did {0} instead of {1}.', exOr(sub.id).n, exOr(sub.plannedId).n)}
+      </div>
+      {done[i]
+        ? <div className="small accent row" style={{ gap: 6 }}><Icon name="checkCircle" />{t('Saved as an alternative')}</div>
+        : <Button icon="plus" data-testid="save-alternative" onClick={() => keep(sub, i)}>{t('Save as an alternative')}</Button>}
+    </div>)}
+    <Button variant="primary" onClick={close}>{done && Object.keys(done).length ? t('Done') : t('Just for today')}</Button>
+  </>
+}
+export const keepAlternativeSheet = subs => ui().openSheet(close => <KeepAlternative subs={subs} close={close} />)
+
+/* ============================ set classification ============================ */
+// Two axes, not one list: a set can be a warm-up *and* have gone wrong. Both are stored only
+// when they differ from the default (working / completed), so a plain set stays the same three
+// keys it always was and nothing in history needed migrating.
+export const SET_TYPES = [
+  ['working', 'Working', 'Counts as training: volume, records and progression.'],
+  ['warmup', 'Warm-up', 'Logged, but kept out of volume, records and progression.'],
+]
+export const SET_RESULTS = [
+  ['completed', 'Completed', 'Went as prescribed.'],
+  ['failed', 'Failed', 'Performed, but short of the target — progression reads it as a miss.'],
+  ['invalid', 'Invalid', 'It happened, but it does not count: bad form, wrong load, wrong machine.'],
+]
+function SetClass({ set, onPick, close }) {
+  const type = setTypeOf(set)
+  const result = setResultOf(set)
+  const pick = (k, v) => { onPick(k, v); close() }
+  return <>
+    <h3>{t('How did this set go?')}</h3>
+    <h4 className="sec">{t('Type')}</h4>
+    <div className="sect-b" style={{ marginBottom: 8 }}>
+      {SET_TYPES.map(([v, label, desc]) => <Row key={v} title={t(label)} subtitle={t(desc)}
+        icon={v === 'warmup' ? 'flame' : 'dumbbell'} iconTint={v === 'warmup' ? 'var(--orange)' : 'var(--acc)'}>
+        <Switch checked={type === v} data-testid={'set-type-' + v} onChange={() => pick('setType', v)} />
+      </Row>)}
+    </div>
+    <h4 className="sec">{t('Result')}</h4>
+    <div className="sect-b">
+      {SET_RESULTS.map(([v, label, desc]) => <Row key={v} title={t(label)} subtitle={t(desc)}
+        icon={v === 'completed' ? 'checkCircle' : v === 'failed' ? 'arrowDown' : 'xmark'}
+        iconTint={v === 'completed' ? 'var(--acc)' : v === 'failed' ? 'var(--yellow)' : 'var(--red)'}>
+        <Switch checked={result === v} data-testid={'set-result-' + v} onChange={() => pick('result', v)} />
+      </Row>)}
+    </div>
+  </>
+}
+export const setClassSheet = (set, onPick) => ui().openSheet(close => <SetClass set={set} onPick={onPick} close={close} />)
+
 /* ============================ workout lifecycle ============================ */
 export function startFlow(routineId) {
   bwSheet({ required: true, onDone: bw => beginWorkout(routineId, bw) })
@@ -904,7 +1344,7 @@ function TopWeight({ entryIdx, close }) {
   // to sit after every one of them.
   const entry = A ? A.entries[entryIdx] : null
   const ex = entry && EXIDX[entry.id]
-  const maxSet = entry ? Math.max(0, ...entry.sets.filter(s => s.done).map(s => s.w || 0)) : 0
+  const maxSet = entry ? Math.max(0, ...entry.sets.filter(s => s.done && countsForPR(s)).map(s => s.w || 0)) : 0
   const prevBest = entry ? Math.max((st.exWeights[entry.id] || {}).w || 0, bestWeightFor(st, entry.id)) : 0
   const [v, setV] = useState(entry ? (Math.max(maxSet, prevBest) || entry.target.weight || 0) : 0)
   useEffect(() => { if (!entry) close() }, [!entry])
@@ -954,7 +1394,7 @@ export function saveTopWeight(entryIdx) {
   const entry = st.active && st.active.entries[entryIdx]
   const ex = entry && EXIDX[entry.id]
   if (!entry || !ex) return
-  const worked = Math.max(0, ...entry.sets.filter(x => x.done).map(x => x.w || 0))
+  const worked = Math.max(0, ...entry.sets.filter(x => x.done && countsForPR(x)).map(x => x.w || 0))
   if (!(worked > 0)) return              // nothing loaded to remember (bodyweight-only work)
   update(s => {
     s.active.entries[entryIdx].topW = worked
@@ -1015,25 +1455,29 @@ function doFinishWorkout() {
   const prs = []
   const e1prs = []
   A.entries.forEach(e => {
-    const mx = Math.max(0, ...e.sets.filter(s => s.done).map(s => s.w))
-    if (mx > 0 && mx > bestWeightFor(st, e.id)) prs.push(e.id)
-    // A heavier estimate without a heavier top set is its own kind of progress —
-    // same weight for more reps. Reported separately so it can't be read as a load PR.
-    const rec = is1RMRecord(st, e.id, e)
-    if (rec && !prs.includes(e.id)) e1prs.push({ id: e.id, ...rec })
+    // Same helper the live workout uses to put the trophy on a row, so the summary can never
+    // disagree with what you were shown mid-session.
+    const rec = prsForEntry(st, e)
+    if (rec.weight) prs.push(e.id)
+    else if (rec.e1rm) e1prs.push({ id: e.id, ...rec.e1rm })
   })
   const w = {
     id: A.id, d: A.d, start: A.start, end: Date.now(), routineId: A.routineId, name: A.name, bw: A.bw,
     // `target` (what the session prescribed) is kept alongside the sets: without it a
     // finished workout cannot say whether it hit its reps, and a timed session reads back
     // as "0 reps". It is what the progression engine works from.
-    entries: A.entries.map(e => ({ id: e.id, sets: e.sets, topW: e.topW || null, target: e.target || null })).filter(e => e.sets.some(s => s.done)),
+    entries: A.entries.map(e => ({
+      id: e.id, sets: e.sets, topW: e.topW || null, target: e.target || null,
+      // Provenance only. `id` stays the exercise actually performed, so nothing downstream has
+      // to know about substitution to attribute the work correctly.
+      ...(e.substituted && e.plannedId ? { plannedId: e.plannedId, substituted: true } : {})
+    })).filter(e => e.sets.some(s => s.done)),
     prs
   }
   w.vol = workoutVolume(w)
   update(s => {
     w.entries.forEach(e => {
-      const mx = Math.max(0, ...e.sets.filter(x => x.done).map(x => x.w || 0), e.topW || 0)
+      const mx = Math.max(0, ...e.sets.filter(x => x.done && countsForPR(x)).map(x => x.w || 0), e.topW || 0)
       if (mx > 0) { const cur = s.exWeights[e.id]; if (!cur || mx > cur.w) s.exWeights[e.id] = { w: mx, d: w.d } }
     })
     s.workouts.push(w)
@@ -1041,5 +1485,14 @@ function doFinishWorkout() {
   })
   useUI.getState().stopRest()
   beep(snd(), 880, 0.15); beep(snd(), 1100, 0.15, 0.18); beep(snd(), 1320, 0.3, 0.36)
-  ui().openSheet(close => <FinishSummary w={w} prs={prs} e1prs={e1prs} close={close} />, { kind: 'center', locked: true })
+  // A substitution you had not already saved is worth one question, once, after the session —
+  // never during it, and never as an automatic edit to the routine.
+  const routine = st.routines.find(r => r.id === A.routineId)
+  const novel = routine ? w.entries.filter(e => {
+    if (!e.substituted || !e.plannedId) return false
+    const slot = (routine.ex || []).find(x => x.id === e.plannedId)
+    return slot && !alternativesOf(slot).includes(e.id)
+  }).map(e => ({ id: e.id, plannedId: e.plannedId, routineId: routine.id })) : []
+  ui().openSheet(close => <FinishSummary w={w} prs={prs} e1prs={e1prs}
+    close={() => { close(); if (novel.length) keepAlternativeSheet(novel) }} />, { kind: 'center', locked: true })
 }

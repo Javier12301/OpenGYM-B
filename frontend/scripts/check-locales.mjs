@@ -7,7 +7,11 @@
 //   node scripts/check-locales.mjs
 //
 // The reference is the union of all locales, not one blessed file: a key added to a
-// single locale then flags the other ten instead of passing unnoticed.
+// single locale then flags the others instead of passing unnoticed.
+//
+// With only ONE translated locale left (English is the source and has no file) the
+// "added to a single locale" check has nothing to compare against — every key is
+// trivially in exactly one file — so it is skipped rather than reported as 600 faults.
 
 import { readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -40,7 +44,7 @@ const union = [...seen.keys()]
 let failed = false
 for (const [lang, keys] of locales) {
   const missing = union.filter(k => !keys.has(k))
-  const orphans = union.filter(k => keys.has(k) && seen.get(k) === 1)
+  const orphans = locales.size > 1 ? union.filter(k => keys.has(k) && seen.get(k) === 1) : []
   if (missing.length || orphans.length) {
     failed = true
     console.error(`\n${lang}.js: ${keys.size}/${union.length} keys`)
@@ -54,4 +58,6 @@ if (failed) {
   process.exit(1)
 }
 
-console.log(`${locales.size} locales, ${union.length} keys each — in sync.`)
+console.log(locales.size > 1
+  ? `${locales.size} locales, ${union.length} keys each — in sync.`
+  : `1 locale (${[...locales.keys()][0]}), ${union.length} keys.`)

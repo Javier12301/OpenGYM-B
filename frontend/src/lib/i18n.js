@@ -5,17 +5,14 @@
 // language, from the upstream dataset) — also lazy-loaded on language switch.
 import { useSyncExternalStore } from 'react'
 
-// UI languages. de/pt have no instruction pack upstream — instructions fall back to English.
-export const LANGS = {
-  en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano',
-  pt: 'Português', pl: 'Polski', tr: 'Türkçe', ru: 'Русский', zh: '中文',
-  ko: '한국어', hi: 'हिन्दी'
-}
-export const INSTR_LANGS = ['en', 'es', 'fr', 'it', 'tr', 'ru', 'zh', 'hi', 'pl', 'ko']
-const DATE_LOCALES = {
-  en: 'en-GB', de: 'de-DE', es: 'es-ES', fr: 'fr-FR', it: 'it-IT', pt: 'pt-PT',
-  pl: 'pl-PL', tr: 'tr-TR', ru: 'ru-RU', zh: 'zh-CN', ko: 'ko-KR', hi: 'hi-IN'
-}
+// UI languages. English is the source language and has no locale file — `t()` falls through to
+// the key itself. Ten other languages were carried here and were dropped: they were machine
+// translations nobody was maintaining, and a half-translated screen reads worse than an English
+// one. Adding a language back is a file in src/locales/ plus an entry here; `import.meta.glob`
+// finds it with no other registration.
+export const LANGS = { en: 'English', es: 'Español' }
+export const INSTR_LANGS = ['en', 'es']
+const DATE_LOCALES = { en: 'en-GB', es: 'es-ES' }
 
 const localePacks = import.meta.glob('../locales/*.js')
 const instrPacks = import.meta.glob('../instr/*.js')

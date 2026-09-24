@@ -22,8 +22,12 @@ export function buildPushPayload(S) {
       reminder_enabled: S.reminder?.on || false,
       reminder_time: S.reminder?.time || '08:00',
       reminder_tz: S.reminder?.tz || 'UTC',
+      // Mirrors the ACTIVE plan's week. Kept because everything already reading it — the admin
+      // views, an older client, a restored backup — still expects a single flat schedule.
       week_schedule: S.week || {},
       day_overrides: S.dayPlan || {},
+      plans: S.plans || [],
+      active_plan_id: S.activePlanId || null,
     },
     custom_exercises: S.customEx || [],
     exercise_weights: S.exWeights || {},

@@ -121,7 +121,7 @@ const SYN = [
 const FILLER = new Set(['the', 'a', 'with', 'and', 'v', 'variation', 'version', 'pulley', 'weighted',
   'de', 'del', 'la', 'el', 'los', 'las', 'un', 'una', 'con', 'al', 'y', 'en', 'por'])
 
-function wordsOf(name) {
+export function wordsOf(name) {
   // Parentheses are unwrapped rather than dropped: "Bench Press (Barbell)" carries its
   // equipment in there, and the dataset writes that as "barbell bench press".
   let k = String(name || '').toLowerCase()

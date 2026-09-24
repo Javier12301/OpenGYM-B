@@ -2,6 +2,8 @@
 import { todayISO, isoOf, weekKey, fmtNum } from './format.js'
 import { isCardio, isBodyweightEq } from './exercises.js'
 import { t } from './i18n.js'
+import { is1RMRecord } from './onerm.js'
+import { planWeek } from './plans.js'
 
 // How an exercise is logged (issue #16). This used to be derived from the body part alone,
 // which meant a plank or a farmer's carry could only be timed by filing it under cardio.
@@ -89,13 +91,21 @@ const effortTail = s => {
   return k ? ` (${EFFORT[k].hd} ${fmtNum(s[k])})` : ''
 }
 
+// A set that was not ordinary working work says so wherever it is read back — the history
+// sheet, the workout summary and the exported log all go through here.
+const classTail = s => {
+  const r = setResultOf(s)
+  if (r !== 'completed') return ` [${r}]`
+  return setTypeOf(s) === 'warmup' ? ' [warmup]' : ''
+}
+
 // One-line summary of a logged set. `cfg` carries the mode when the caller has it (a routine
 // entry or a workout entry); passing an id alone keeps the old body-part behaviour.
 export function setLabel(id, s, cfg) {
   const c = cfg || { id }
   const mode = modeOf(c)
-  if (mode === 'cardio') return `${s.min || 0} min @ ${fmtNum(s.speed || 0)} km/h`
-  if (mode === 'time') return fmtSec(s.sec) + (s.w > 0 ? ` · ${fmtNum(s.w)}` : '')
+  if (mode === 'cardio') return `${s.min || 0} min @ ${fmtNum(s.speed || 0)} km/h` + classTail(s)
+  if (mode === 'time') return fmtSec(s.sec) + (s.w > 0 ? ` · ${fmtNum(s.w)}` : '') + classTail(s)
   // Bodyweight reads as what you did — "12", or "+10 × 12" once there is a belt involved —
   // rather than "0×12", which says a set was performed with no weight and means nothing.
   // A per-side set needs no mark here: the number logged is the total, the same as every
@@ -103,9 +113,9 @@ export function setLabel(id, s, cfg) {
   const reps = s.r || 0
   if (isBw({ ...c, id: c.id ?? id })) {
     const load = s.w > 0 ? `+${fmtNum(s.w)} × ` : ''
-    return `${load}${reps}` + effortTail(s)
+    return `${load}${reps}` + effortTail(s) + classTail(s)
   }
-  return `${fmtNum(s.w || 0)}×${reps}` + effortTail(s)
+  return `${fmtNum(s.w || 0)}×${reps}` + effortTail(s) + classTail(s)
 }
 // Default config for a freshly added exercise.
 export function defaultConfig(id, mode) {
@@ -128,7 +138,11 @@ export function exLine(cfg, unit) {
   if (mode === 'time') return `${n} × ${fmtSec(cfg.sec || 45)}${load}`
   // This is the line with room for it, so the split is spelled out: "3 × 16 · 8/side".
   const split = isPerSide(cfg) ? ' · ' + t('{0}/side', fmtNum(sideReps(cfg.reps))) : ''
-  return `${n} × ${cfg.reps}${load}${split}`
+  // A range reads as a range ("3 × 8–12"); a target of one collapses back to "3 × 10", which
+  // is what every plan written before ranges existed still prints.
+  const { min, max } = repRange(cfg)
+  const reps = min && max && min !== max ? `${min}–${max}` : (max || cfg.reps)
+  return `${n} × ${reps}${load}${split}`
 }
 
 // Drop superset ids that no longer have an adjacent partner (after unlink/reorder/remove).
@@ -138,32 +152,112 @@ export function cleanupSg(ex) {
   })
 }
 
+// How a set is classified (issue: warm-ups, failed and mis-executed sets).
+//
+// Two independent axes rather than one enum, because they answer different questions:
+//   setType — was this work, or a warm-up ramp?      working | warmup
+//   result  — did it go the way it was supposed to?  completed | failed | invalid
+// A warm-up can still be failed; a working set can be invalid (bad execution). Collapsing
+// them into one field would have made "failed warm-up" unrepresentable.
+//
+// BOTH are optional and absent means working/completed, so every workout, plan file and
+// backup written before this existed reads exactly as it did — nothing needs migrating.
+export const setTypeOf = s => (s && s.setType === 'warmup' ? 'warmup' : 'working')
+export const setResultOf = s => {
+  const r = s && s.result
+  return r === 'failed' || r === 'invalid' ? r : 'completed'
+}
+// A failed set was still performed under load, so the volume is real and the fatigue was
+// real — it is only the *target* that was missed. An invalid one (bad form, wrong machine)
+// is the opposite: it happened, it stays in the log, but it is not evidence of anything.
+export const countsForVolume = s => setTypeOf(s) === 'working' && setResultOf(s) !== 'invalid'
+// Progression judges the same sets it would count as work.
+export const countsForProgress = countsForVolume
+// A record has to be a working set that actually met its target. A warm-up is light by
+// definition, and neither a failed nor an invalid set is a performance worth recording.
+export const countsForPR = s => setTypeOf(s) === 'working' && setResultOf(s) === 'completed'
+
+// The rep target as a range. `reps` alone (every plan written before ranges existed) is a
+// range of one, which is why nothing had to be migrated. `repsMax` was already the ceiling
+// for bodyweight progression and `reps` was already the top of the range for the double
+// policy, so both keep their meaning here rather than being renamed underneath the data.
+export function repRange(cfg) {
+  const c = cfg || {}
+  const max = c.repsMax > 0 ? c.repsMax : (c.reps > 0 ? c.reps : 0)
+  const min = c.repsMin > 0 ? Math.min(c.repsMin, max) : max
+  return { min, max }
+}
+
 export function lastEntryFor(S, exId) {
-  for (let i = S.workouts.length - 1; i >= 0; i--) {
-    const en = S.workouts[i].entries.find(e => e.id === exId)
+  const ws = (S && S.workouts) || []
+  for (let i = ws.length - 1; i >= 0; i--) {
+    const en = (ws[i].entries || []).find(e => e.id === exId)
     // `target` is what the session prescribed; finished workouts carry it so labels and the
     // progression engine can read a session back the way it was logged. Older workouts have
     // none — modeOf() falls back to the body part for them, which is what they were.
-    if (en && en.sets.some(s => s.done)) return { d: S.workouts[i].d, sets: en.sets.filter(s => s.done), target: en.target || null }
+    if (en && en.sets.some(s => s.done)) return { d: ws[i].d, sets: en.sets.filter(s => s.done), target: en.target || null }
   }
   return null
 }
 export function bestWeightFor(S, exId) {
   let best = 0
-  S.workouts.forEach(w => w.entries.forEach(e => {
+  ;((S && S.workouts) || []).forEach(w => (w.entries || []).forEach(e => {
     if (e.id === exId) {
-      e.sets.forEach(s => { if (s.done && s.w > best) best = s.w })
+      e.sets.forEach(s => { if (s.done && countsForPR(s) && s.w > best) best = s.w })
       if (e.topW && e.topW > best) best = e.topW
     }
   }))
   return best
 }
+/* ---------------------------------------------------------------- records -- */
+// PRs used to be worked out once, at the end of a session — the one moment they are least
+// useful, since the set that earned it was twenty minutes ago. These are the same two rules
+// `doFinishWorkout` applied, pulled out so the active workout can ask the question the instant
+// a set is checked off. One definition of a record instead of two that can drift apart.
+//
+// Everything here keys off `entry.id`, which is always the exercise ACTUALLY performed. A
+// substituted entry therefore sets a record for the substitute, never for the exercise the
+// routine had asked for.
+
+// The heaviest set in this entry allowed to set a record. Warm-ups, failed and invalid sets
+// are excluded: a record has to be work that met its target.
+const prBestOf = entry =>
+  Math.max(0, ...((entry && entry.sets) || []).filter(s => s.done && countsForPR(s)).map(s => s.w || 0))
+
+/** Did this entry set a record, and of which kind? `{ weight, e1rm }`. */
+export function prsForEntry(S, entry) {
+  const none = { weight: false, e1rm: null }
+  if (!S || !entry || !entry.id) return none
+  const mx = prBestOf(entry)
+  const weight = mx > 0 && mx > bestWeightFor(S, entry.id)
+  // A heavier estimate without a heavier top set is its own kind of progress — same weight for
+  // more reps — so it is reported separately and never stacked on top of a load PR.
+  return { weight, e1rm: weight ? null : (is1RMRecord(S, entry.id, entry) || null) }
+}
+
+/** Is set `i` the one that just set a new weight record? Drives the trophy on the row. */
+export function isPRSet(S, entry, i) {
+  if (!S || !entry) return false
+  const sets = entry.sets || []
+  const s = sets[i]
+  if (!s || !s.done || !countsForPR(s)) return false
+  const w = s.w || 0
+  if (!(w > 0) || w <= bestWeightFor(S, entry.id)) return false
+  // Only the first set to reach the new best wears the trophy; matching it later is not a
+  // further record.
+  return !sets.some((o, j) => j < i && o.done && countsForPR(o) && (o.w || 0) >= w)
+}
+
 export function effectiveRoutineId(S, iso) {
-  const ov = S.dayPlan[iso]
+  const ov = (S.dayPlan || {})[iso]
+  // A one-off override is about a date, not about a program, so it still wins over whichever
+  // plan is active — moving this Tuesday's session should survive switching programs.
   if (ov === 'rest') return null
-  if (ov && S.routines.some(r => r.id === ov)) return ov
+  if (ov && (S.routines || []).some(r => r.id === ov)) return ov
   const wd = new Date(iso + 'T12:00:00').getDay()
-  return S.week[wd] || null
+  // The active plan's week, falling back to the legacy global `week` for a state that has not
+  // been migrated yet (a backup restored from an older build, mid-boot, a test fixture).
+  return planWeek(S)[wd] || null
 }
 export function effectiveRoutine(S, iso) {
   const id = effectiveRoutineId(S, iso)
@@ -207,8 +301,18 @@ export function workoutVolume(w) {
   let v = 0
   // No special case for unilateral work: a per-side set logs its total, so both sides are
   // already in the rep count that arrives here.
-  w.entries.forEach(e => e.sets.forEach(s => { if (s.done) v += (s.w || 0) * (s.r || 0) }))
+  // Warm-ups and invalid sets are excluded: counting a ramp-up as training volume is how a
+  // light day starts reading as a heavy one.
+  w.entries.forEach(e => e.sets.forEach(s => { if (s.done && countsForVolume(s)) v += (s.w || 0) * (s.r || 0) }))
   return v
+}
+// Working sets actually performed — what the statistics mean by "sets". `setsDone` below
+// stays a plain count of checked rows, because during a session the progress bar is counting
+// the list on screen, warm-ups included.
+export function effectiveSets(w) {
+  let n = 0
+  w.entries.forEach(e => e.sets.forEach(s => { if (s.done && countsForVolume(s)) n++ }))
+  return n
 }
 export function setsDone(w) {
   let n = 0

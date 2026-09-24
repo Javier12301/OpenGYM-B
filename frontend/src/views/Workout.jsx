@@ -1,15 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { exOr } from '../lib/exercises.js'
-import { effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, sideReps, repStep, EFFORT, effortOf, stepEffort, capEffort } from '../lib/history.js'
+import { effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, sideReps, repStep, EFFORT, effortOf, stepEffort, capEffort, setTypeOf, setResultOf, isPRSet, repRange } from '../lib/history.js'
 import { fmtNum, fmtDate, todayISO, exCount, DAYN } from '../lib/format.js'
 import { beep, vibrate } from '../lib/sound.js'
 import { t } from '../lib/i18n.js'
 import { api } from '../lib/api.js'
 import Media from '../components/Media.jsx'
-import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, saveTopWeight, finishWorkout, workoutCompleteSheet, confirmSheet } from '../sheets.jsx'
+import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, saveTopWeight, finishWorkout, workoutCompleteSheet, confirmSheet, setClassSheet, swapExerciseSheet } from '../sheets.jsx'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
 import { nextPrescription, applyPrescription } from '../lib/progression.js'
@@ -54,6 +54,19 @@ function Elapsed({ start }) {
 }
 
 /* ---------- one exercise block (reps: weight×reps · time: a held duration · cardio: duration+speed) ---------- */
+// The set's classification as a class name and a one-glyph marker. Working + completed is the
+// default and shows nothing at all — the row keeps its number, and only a set worth a second
+// look announces itself.
+const setClassOf = s => {
+  const r = setResultOf(s)
+  if (r !== 'completed') return r
+  return setTypeOf(s) === 'warmup' ? 'warmup' : ''
+}
+const setClassMark = s => {
+  const c = setClassOf(s)
+  return c === 'warmup' ? 'W' : c === 'failed' ? '✗' : c === 'invalid' ? '!' : ''
+}
+
 function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemoveSet, onStartTimed }) {
   const S = useStore(s => s.S)
   const working = useUI(s => s.work)
@@ -73,12 +86,21 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
   // stepper instead of two, which is the whole point of the flag. Adding a belt weight in the
   // config brings it back, now labelled as the addition it is.
   const cfg = { ...(entry.target || {}), id: entry.id }
+  // `bestWeightFor` reads finished workouts only — the session in progress is not in
+  // `S.workouts` yet — so the entry can be handed over as-is.
+  const prBase = entry
   const bw = !cardio && isBw(cfg)
   const added = bw && entry.sets.some(s => s.w > 0)
   const loadCol = { f: 'w', step: 2.5, dec: true, hd: bw ? t('Added ({0})', S.unit) : t('Weight ({0})', S.unit) }
   // The reps column is the total in every mode, unilateral included — the stepper walks in
   // twos there so the number you land on is one you can actually split evenly.
-  const repCol = { f: 'r', step: repStep(cfg), dec: false, hd: t('Reps') }
+  // A rep range has to be readable from the set you are typing into. The editor is where you
+  // set "8 to 10"; the rack is where you need to be told, and the prefilled number alone only
+  // ever shows one end of it. A single target needs nothing — the number in the cell IS the
+  // target — so the hint appears only when there is genuinely a range.
+  const rr = repRange(cfg)
+  const ranged = rr.min > 0 && rr.max > 0 && rr.min !== rr.max
+  const repCol = { f: 'r', step: repStep(cfg), dec: false, hd: ranged ? `${t('Reps')} ${rr.min}–${rr.max}` : t('Reps') }
   const col1 = cardio ? { f: 'min', step: 1, dec: false, hd: t('Duration (min)') }
     : timed ? { f: 'sec', step: 5, dec: false, hd: t('Seconds') }
       : (bw && !added) ? repCol : loadCol
@@ -112,9 +134,16 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
     <Media ex={ex} key={entry.id} compact={compact} minimizable />
     <div className="row between" style={{ marginBottom: 6 }}>
       <div style={{ fontSize: compact ? 17 : 20, fontWeight: 600, letterSpacing: '-.02em', textTransform: 'capitalize', lineHeight: 1.2 }}>{ex.n}</div>
-      <button className="iconbtn" aria-label={t('Details')} onClick={() => exerciseDetailSheet(ex)}><Icon name="info" /></button>
+      <div className="row" style={{ gap: 2 }}>
+        {/* The machine is taken far more often than the routine is wrong, so swapping is one
+            tap from the exercise itself rather than buried in the routine editor. */}
+        <button className="iconbtn" aria-label={t('Change exercise')} data-testid="swap-exercise"
+          onClick={() => swapExerciseSheet(entryIdx)}><Icon name="shuffle" /></button>
+        <button className="iconbtn" aria-label={t('Details')} onClick={() => exerciseDetailSheet(ex)}><Icon name="info" /></button>
+      </div>
     </div>
     <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+      {entry.substituted && entry.plannedId && <span className="tag acc nocap"><Icon name="shuffle" />{t('instead of {0}', exOr(entry.plannedId).n)}</span>}
       {cardio && <span className="tag acc"><Icon name="figureRun" />{t('Cardio')}</span>}
       {/* You log the total; this is the split, so the set in front of you is unambiguous
           without the rep count having to mean two different things (issue #31). */}
@@ -132,7 +161,14 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
       {/* the header carries the same eff3 sizing as the rows, or the labels drift off their columns */}
       <div className={'sethead' + (col3 ? ' eff3' : '')}><span className="n-sp" /><span className="w-sp">{col1.hd}</span>{col2 && <span className="r-sp">{col2.hd}</span>}{col3 && <span className="eff-sp">{col3.hd}</span>}{timed && <span className="ck-sp" />}<span className="ck-sp" /></div>
       {entry.sets.map((s, i) => <div key={i} className={'setrow' + (s.done ? ' done' : '') + (col3 ? ' eff3' : '')}>
-        <div className="n">{i + 1}</div>
+        {/* The set number doubles as the classification control: a warm-up or a set that went
+            wrong is the exception, so it costs a tap to say so and nothing at all not to. The
+            marker replaces the number only when there is something to say. */}
+        <button className={'n n-cls ' + setClassOf(s)} data-testid="set-class"
+          aria-label={t('How did this set go?')}
+          onClick={() => setClassSheet(s, (k, v) => onField(i, k, v === 'working' || v === 'completed' ? null : v))}>
+          {setClassMark(s) || (i + 1)}
+        </button>
         {cell(s, i, col1, 'w')}
         {col2 && cell(s, i, col2, 'r')}
         {col3 && cell(s, i, col3, 'eff')}
@@ -140,6 +176,10 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
             set off itself. The checkbox stays for anyone who timed it on their own watch. */}
         {timed && <button className="setgo" aria-label={t('Start set')} disabled={s.done || !!working}
           onClick={() => onStartTimed(i)}><Icon name="play" /></button>}
+        {/* The record is announced on the row that earned it, the moment it is checked off —
+            not twenty minutes later in the summary. It reads the same helper the summary does,
+            and only a *completed working* set can show it, so a heavy warm-up stays quiet. */}
+        {isPRSet(S, prBase, i) && <span className="setpr" data-testid="set-pr" title={t('New PR:')}><Icon name="trophy" /></span>}
         <Check checked={s.done} onChange={() => onToggle(i)} />
       </div>)}
       <div style={{ height: 8 }} />
@@ -152,6 +192,39 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
 }
 
 /* ---------- active workout ---------- */
+// Sticky jump-bar over the current exercise. The Prev/Next buttons below only walk one step at
+// a time, which is fine until the machine you wanted is taken and the honest move is to skip
+// ahead and come back. One chip per *unit*, so a superset is one target rather than two.
+//
+// Tapping only moves the pointer: no set is completed, no value is touched, the routine order
+// is untouched and no rest is started or cancelled. Changing your mind about which exercise to
+// do next is not an event worth logging.
+function ExerciseNav({ entries, units, unitIdx, onPick }) {
+  const ref = useRef(null)
+  // Keep the active chip on screen when the pointer moves on its own (finishing a unit
+  // advances `cur`), so the bar does not silently scroll out from under the current exercise.
+  useEffect(() => {
+    const el = ref.current && ref.current.querySelector('[data-cur="1"]')
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' })
+  }, [unitIdx])
+  if (units.length < 2) return null
+  return <div className="exnav" ref={ref} data-testid="workout-exercise-nav">
+    {units.map((u, i) => {
+      const sets = u.flatMap(ix => entries[ix].sets)
+      const done = sets.length > 0 && sets.every(x => x.done)
+      const partial = !done && sets.some(x => x.done)
+      const cur = i === unitIdx
+      const cls = ['exnav-i', cur ? 'cur' : '', done ? 'done' : '', partial ? 'part' : '', u.length > 1 ? 'ss' : ''].filter(Boolean).join(' ')
+      return <button key={i} className={cls} data-cur={cur ? '1' : '0'} data-testid="workout-exercise-nav-item"
+        aria-current={cur ? 'true' : undefined}
+        onClick={() => onPick(u[0])}>
+        <span className="exnav-m">{done ? <Icon name="check" /> : cur ? '●' : u.length > 1 ? <Icon name="link" /> : null}</span>
+        <span className="exnav-n">{u.map(ix => exOr(entries[ix].id).n).join(' + ')}</span>
+      </button>
+    })}
+  </div>
+}
+
 function ActiveWorkout() {
   const nav = useNavigate()
   const S = useStore(s => s.S)
@@ -210,6 +283,11 @@ function ActiveWorkout() {
         // whole point is reading it from another app. After the last exercise of a unit the
         // next set restarts the unit, so that is unit[0], superset or not.
         if (isLastExInUnit && !unitDone) startRest(S.restSec, t('Rest'), t('Next: {0}', exOr(A.entries[unit[0]].id).n))
+        // Finishing an exercise earns the same rest as finishing a set within it — the muscle
+        // does not know the set was the last one. The countdown names what is coming so it can
+        // be read from the notification, and `cur` moves on underneath it. The one case with
+        // no rest is the last unit of the session: there is nothing to be ready for.
+        else if (unitDone && !isLastUnit) startRest(S.restSec, t('Rest'), t('Next: {0}', exOr(A.entries[units[unitIdx + 1][0]].id).n))
         else if (unitDone) stopRest()
         if (unitDone) unitJustDone = true
         if (unitDone && isLastUnit) workoutDone = true      // last exercise's last set → done
@@ -266,6 +344,8 @@ function ActiveWorkout() {
       <button className="iconbtn" style={{ color: 'var(--acc)' }} aria-label={t('Finish')} onClick={finishWorkout}><Icon name="check" /></button>
     </div>
     <div className="wprog"><i style={{ width: (total ? done / total * 100 : 0) + '%' }} /></div>
+
+    <ExerciseNav entries={A.entries} units={units} unitIdx={unitIdx} onPick={i => update(s => { s.active.cur = i })} />
 
     {A.entries.length ? <>
       <div className="muted small" style={{ marginBottom: 6 }}>{isSuperset ? t('Superset {0} / {1}', unitIdx + 1, units.length) : t('Exercise {0} / {1}', unitIdx + 1, units.length)}</div>

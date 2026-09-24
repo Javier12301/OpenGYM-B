@@ -16,7 +16,7 @@
 //   · fewer sets than prescribed                       → miss
 // So a session that fell apart can never advance the load as though it had succeeded.
 
-import { modeOf, repStep } from './history.js'
+import { modeOf, repStep, countsForProgress, setResultOf } from './history.js'
 import { EXIDX } from './exercises.js'
 
 export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'time']
@@ -101,13 +101,19 @@ function deloadTo(cur, step) {
 export function readSession(entry, fallback) {
   const target = (entry && entry.target) || fallback || {}
   const mode = modeOf({ ...target, id: entry && entry.id })
-  const sets = (entry && entry.sets) || []
+  // Warm-ups and invalid sets are dropped before anything is judged. A ramp-up is not part of
+  // the prescription: counted, it either pads the set count until a short session looks
+  // complete, or drags the minimum rep count down until a good one looks like a miss.
+  const sets = ((entry && entry.sets) || []).filter(countsForProgress)
   const planned = target.sets || sets.length
   const enough = sets.length >= planned
+  // A set explicitly marked failed is a miss even if the reps on it reach the target — that
+  // is the whole point of the mark. Reading it as 0 makes every downstream `>= goal` false.
+  const val = (s, k) => (s.done && setResultOf(s) !== 'failed' ? (s[k] || 0) : 0)
 
   if (mode === 'time') {
     const goal = target.sec || 0
-    const held = sets.map(s => (s.done ? (s.sec || 0) : 0))
+    const held = sets.map(s => val(s, 'sec'))
     return {
       mode, goal, held,
       weight: Math.max(0, ...sets.filter(s => s.done).map(s => s.w || 0)),
@@ -116,7 +122,7 @@ export function readSession(entry, fallback) {
     }
   }
   const goal = target.reps || 0
-  const reps = sets.map(s => (s.done ? (s.r || 0) : 0))
+  const reps = sets.map(s => val(s, 'r'))
   return {
     mode, goal, reps,
     weight: Math.max(0, ...sets.filter(s => s.done).map(s => s.w || 0)),
