@@ -725,4 +725,5 @@ export default {
   'Configure sets individually': 'Configurar series individualmente',
   'Sets you leave alone follow the numbers above.': 'Las series que no toques siguen los valores de arriba.',
   'Warm-ups, a top set, back-offs.': 'Calentamientos, top set, back-offs.',
+  'Alternative': 'Alternativa',
 }

@@ -227,3 +227,32 @@ describe('commitDraft collections', () => {
     expect(s.routines[1].group).toBe('Básico')
   })
 })
+
+describe('review findings (F1-F2)', () => {
+  it('gives a weekday claimed by two routines to the later one before anything is committed', () => {
+    const draft = draftFromImport(llm([routine('A', [exercise()], [1, 3]), routine('B', [exercise(CURL)], [1])]))
+    expect(draft.routines.map(r => r.days)).toEqual([[3], [1]])
+  })
+
+  it('keeps no alternatives on cardio exercises', () => {
+    const draft = draftFromImport(llm([routine('Run', [{ name: 'stationary bike walk', mode: 'cardio', minutes: 20, alternatives: ['Unknown Alt XYZ'] }])]))
+    expect(draft.routines[0].ex[0]).not.toHaveProperty('alternatives')
+  })
+
+  it('makes a carried cardio custom explicit and imports only customs used by included routines', () => {
+    const raw = {
+      opengym_plan: 1, name: 'Shared', week: {},
+      customEx: [{ id: 'k-run', n: 'my run', bp: 'cardio' }, { id: 'k-lift', n: 'my lift', bp: 'chest' }],
+      routines: [
+        { id: 'a', name: 'Cardio', ex: [{ id: 'k-run', sets: 1, min: 20, speed: 8 }] },
+        { id: 'b', name: 'Lift', ex: [{ id: 'k-lift', sets: 3, reps: 8 }] }
+      ]
+    }
+    const draft = draftFromImport(raw)
+    expect(draft.routines[0].ex[0]).toMatchObject({ mode: 'cardio', min: 20, speed: 8 })
+    draft.routines[1].include = false
+    const s = state()
+    commitDraft(s, draft, { kind: 'library' })
+    expect(s.customEx.map(c => c.n)).toEqual(['my run'])
+  })
+})

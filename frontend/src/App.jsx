@@ -51,6 +51,9 @@ function Shell() {
   useEffect(() => { setLang(S.lang || 'en') }, [S.lang])
   useEffect(() => { document.documentElement.lang = S.lang || 'en' }, [langV, S.lang])
   useEffect(() => { window.scrollTo(0, 0) }, [loc.pathname])
+  // An import under review belongs to whoever opened it: signing out or switching account drops
+  // it, so it cannot be confirmed into someone else's state.
+  useEffect(() => { useUI.getState().setDraft(null) }, [user?.id])
   useWakeLock(!!S.active && S.keepAwake !== false)
 
   // Mobile Deep Link handler for Google OAuth redirect

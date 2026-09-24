@@ -23,6 +23,12 @@ const pendingAlts = e => (e.alternatives || []).filter(a => a && typeof a === 'o
 
 export default function RoutineEditor({ routine: r, edit, back, backLabel, draft }) {
   const S = useStore(s => s.S)
+  // A plan file brings its own custom exercises, which only exist in the draft until it is
+  // committed. They are looked up there first — read-only, never registered as the user's.
+  const lookup = id => {
+    const c = draft && (draft.customEx || []).find(x => x.id === id)
+    return c ? { ...c, tg: c.tg || '', eq: c.eq || '' } : exOr(id)
+  }
   const exEdit = fn => edit(x => fn(x.ex))
   const move = (i, dir) => exEdit(ex => { const j = i + dir; if (j < 0 || j >= ex.length) return;[ex[i], ex[j]] = [ex[j], ex[i]]; cleanupSg(ex) })
   const toggleLink = i => exEdit(ex => {
@@ -82,13 +88,24 @@ export default function RoutineEditor({ routine: r, edit, back, backLabel, draft
               onPick={ex => exEdit(x => { delete x[i].pending; x[i].id = ex.id })}
               onCreate={v => exEdit(x => { x[i].pending.create = v || undefined })}
               onIgnore={() => remove(i)} />
+            {/* Its alternatives are decided here too: the config sheet only opens once the
+                exercise itself is known. */}
+            {(e.alternatives || []).map((a, k) => typeof a === 'string'
+              ? <div key={k} className="small dim" style={{ marginTop: 8 }}>{t('Alternative')}: <span className="capitalize">{lookup(a).n}</span></div>
+              : <div key={k} data-testid="draft-pending-alt" style={{ marginTop: 10 }}>
+                <div className="small"><span className="dim">{t('Alternative')}:</span> <span className="capitalize">{a.name}</span></div>
+                <ResolveRow created={!!a.create}
+                  onPick={ex => exEdit(x => { x[i].alternatives[k] = ex.id })}
+                  onCreate={v => exEdit(x => { x[i].alternatives[k] = { ...a, create: v || undefined } })}
+                  onIgnore={() => exEdit(x => { x[i].alternatives.splice(k, 1) })} />
+              </div>)}
           </div>
           {reorder}
         </div>
       </div>
       // An unresolvable id is shown rather than skipped — hiding it left an entry you
       // could neither see nor delete, but that still turned up in the workout.
-      const ex = exOr(e.id)
+      const ex = lookup(e.id)
       const altsToReview = pendingAlts(e)
       return <div key={i}>
         {unitFirst.has(i) && <div className="ss-label"><Icon name="link" />{t('Superset')}</div>}

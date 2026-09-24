@@ -12,7 +12,7 @@
 //
 // Two halves, kept apart on purpose: parsing never touches a state, and committing never parses.
 
-import { EXIDX } from './exercises.js'
+import { EXIDX, isCardio } from './exercises.js'
 import { matchExercise } from './import-csv.js'
 import { esToEn, guessBodyPart } from './import-es.js'
 import { cleanupSg } from './history.js'
@@ -77,7 +77,9 @@ function routineDraft(r, ri, unit, targetUnit) {
     const out = id ? { id, ...cfg } : { pending: { name, raw: e }, ...cfg }
     const label = e && e.superset != null ? String(e.superset).trim() : ''
     if (label) out.sg = 'sg' + ri + '-' + label
-    const alts = resolveAlternatives(e && e.alternatives, id)
+    // Cardio has no alternatives list in the editor, so none is kept for it here either.
+    const cardio = (e && e.mode === 'cardio') || (id && isCardio(id))
+    const alts = cardio ? [] : resolveAlternatives(e && e.alternatives, id)
     if (alts.length) out.alternatives = alts
     ex.push(out)
   })
@@ -91,18 +93,25 @@ export function draftFromImport(raw, targetUnit = 'kg') {
   if (data && data.opengym_routine) {
     if (!Array.isArray(data.routines)) throw new Error(t('this isn’t an openGym routine file'))
     const unit = data.unit === 'lb' ? 'lb' : 'kg'
+    const routines = data.routines.filter(r => r && typeof r === 'object').map((r, ri) => routineDraft(r, ri, unit, targetUnit))
+    // A weekday holds one routine. When the file gives the same day to two, the later one keeps
+    // it — the same outcome committing would have had, now visible before anything is written.
+    routines.forEach((r, i) => { r.days = r.days.filter(d => !routines.slice(i + 1).some(o => o.days.includes(d))) })
     return {
       kind: 'routine', name: String(data.name || '').trim(), group: String(data.name || '').trim(), unit, customEx: [], dropped: 0,
-      routines: data.routines.filter(r => r && typeof r === 'object').map((r, ri) => routineDraft(r, ri, unit, targetUnit))
+      routines
     }
   }
   const plan = parsePlan(data)
+  // A plan file's own custom exercises are not in the app's index until the import is committed,
+  // so a cardio one would read as reps on the way through the editor. Its mode is made explicit.
+  const cardioCustom = new Set(plan.customEx.filter(c => c.bp === 'cardio').map(c => c.id))
   return {
     kind: 'plan', name: plan.name, group: plan.name, unit: targetUnit, customEx: plan.customEx, dropped: plan.dropped,
     routines: plan.routines.map((r, ri) => ({
       ...r, key: 'd' + ri, include: true,
       days: daysFrom(Object.keys(plan.week).filter(d => plan.week[d] === r.id)),
-      ex: r.ex.map(e => ({ ...e }))
+      ex: r.ex.map(e => (cardioCustom.has(e.id) && !e.mode ? { ...e, mode: 'cardio' } : { ...e }))
     }))
   }
 }
@@ -144,9 +153,15 @@ export function commitDraft(s, draft, dest = { kind: 'library' }) {
     return id
   }
 
-  // Customs carried by a plan file: reuse one with the same name + body part, else add it fresh.
+  // Customs carried by a plan file, only those an imported routine still uses: reuse one with the
+  // same name + body part, else add it fresh.
+  const used = new Set()
+  ;(draft.routines || []).filter(r => r.include !== false).forEach(r => (r.ex || []).forEach(e => {
+    if (e.id && !e.pending) used.add(e.id)
+    ;(e.alternatives || []).forEach(a => { if (typeof a === 'string') used.add(a) })
+  }))
   const exIdMap = {}
-  ;(draft.customEx || []).forEach(c => {
+  ;(draft.customEx || []).filter(c => used.has(c.id)).forEach(c => {
     const same = s.customEx.find(x => (x.n || '').toLowerCase() === (c.n || '').toLowerCase() && x.bp === c.bp)
     if (same) { exIdMap[c.id] = same.id; return }
     const nid = uid()

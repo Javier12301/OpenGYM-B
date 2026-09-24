@@ -155,7 +155,7 @@ export function DraftRoutineEdit() {
   useEffect(() => { if (!r) nav('/import', { replace: true }) }, [!!r])
   if (!r) return null
   return <div className="narrow">
-    <RoutineEditor draft routine={r} back={() => nav('/import')} backLabel={t('Review before importing')}
+    <RoutineEditor draft={draft} routine={r} back={() => nav('/import')} backLabel={t('Review before importing')}
       edit={fn => useUI.getState().editDraft(d => fn(d.routines.find(x => x.key === key)))} />
     <div style={{ height: 10 }} />
     <Button onClick={() => nav('/import')}>{t('Done')}</Button>

@@ -552,7 +552,8 @@ function SetPlanRows({ c, setC, unit }) {
 
 function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
   const st = useStore(s => s.S)
-  const cardio = isCardio(ex.id)
+  // By the record, not the id: an exercise from an import under review is not in the index yet.
+  const cardio = isCardio(ex)
   const [c, setC] = useState(existing || defaultConfig(ex.id))
   // Cardio keeps its own duration+speed form; the reps/time choice (issue #16) is offered for
   // everything else, which is where the gap was — planks, hangs, wall sits, loaded carries.
