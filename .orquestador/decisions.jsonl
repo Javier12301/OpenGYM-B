@@ -97,3 +97,9 @@
 {"ts":"2026-09-24T14:43:05.152Z","session_id":"8951f2d0-a154-4e94-ad4b-246721258d20","event":"finding_verdict","verdict":"rejected","detail":"App.jsx:56 - P3 informative: draft only reachable via /import, cleared on cancel/confirm/sign-out/reload; left as is","task":""}
 {"ts":"2026-09-24T14:43:44.843Z","session_id":"8951f2d0-a154-4e94-ad4b-246721258d20","event":"subagent_stop","agent_id":"ac016183ec17227c5","agent_type":""}
 {"ts":"2026-09-24T14:57:18.118Z","session_id":"8951f2d0-a154-4e94-ad4b-246721258d20","event":"subagent_stop","agent_id":"aff2121b65836a73d","agent_type":""}
+{"ts":"2026-09-24T15:02:08.842Z","session_id":"8951f2d0-a154-4e94-ad4b-246721258d20","event":"subagent_stop","agent_id":"a1ffa7cb5fb8cfc38","agent_type":""}
+{"ts":"2026-09-24T15:06:14.757Z","session_id":"8951f2d0-a154-4e94-ad4b-246721258d20","event":"subagent_stop","agent_id":"a6a68fe84c855ba70","agent_type":""}
+{"ts":"2026-09-25T22:15:41.602Z","session_id":"01a0daa2-97e8-73c3-8ade-ad4304a8425f","event":"decision","delegation_decision":"not_delegated","reason":"coupled","task":"","topology":null,"phase":null}
+{"ts":"2026-09-25T22:19:41.322Z","session_id":"01a0daa2-97e8-73c3-8ade-ad4304a8425f","event":"decision","delegation_decision":"not_delegated","reason":"coupled","task":"","topology":null,"phase":null}
+{"ts":"2026-09-25T22:27:06.098Z","session_id":"01a0daa2-97e8-73c3-8ade-ad4304a8425f","event":"decision","delegation_decision":"not_delegated","reason":"too_small","task":"","topology":null,"phase":null}
+{"ts":"2026-09-25T22:30:04.162Z","session_id":"01a0daa2-97e8-73c3-8ade-ad4304a8425f","event":"decision","delegation_decision":"not_delegated","reason":"too_small","task":"","topology":null,"phase":null}
