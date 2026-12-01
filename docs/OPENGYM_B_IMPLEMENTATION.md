@@ -1,0 +1,297 @@
+# OpenGYM-B — Documento de implementación
+
+> **Fuente principal de contexto del desarrollo.** Si cambia la sesión o el agente: leer primero
+> [Handoff](#handoff), después la fase en curso. Actualizar el estado al terminar cada tarea.
+> Reemplaza el roadmap de la propuesta V1.0 (archivada en `docs/archive/`).
+> Convenciones: ✅ hecho y verificado · 🟡 en curso · ⬜ pendiente · ⛔ bloqueado (motivo) · 🔒 requiere al usuario.
+
+## 0. Resumen
+
+App Android de uso personal (dueño + amigos) para registrar entrenamientos. React 19 / Vite 8 /
+Zustand 5 en Capacitor 7; datos locales (localStorage + archivo nativo) con sync a Supabase
+(Postgres + Edge Functions + Google OAuth). Prioridad: estabilidad → UI móvil → registro de series
+→ catálogo → MCP → Live Coach → release.
+
+**Decisiones de producto tomadas (2026-12-01):**
+- Se conserva el fork y se portan piezas del upstream feature a feature (no hay historia común).
+- Uso real: APK + Supabase + Google OAuth. Se puede quitar el backend Node legacy, passkeys,
+  Docker/Render de producción y `website/` tras verificar dependencias. Se conservan Admin, el
+  frontend web para dev/Playwright, `vercel.json` (hasta verificar) y Docker para Supabase local.
+- Datos personales fuera del repo; LICENSE restaurado.
+- Entrega 1 = Fases 0–2 y checkpoint manual del usuario.
+
+## 1. Hallazgos de la auditoría (2026-12-01)
+
+### 1.1 Base del fork
+- El fork nace de upstream **v1.2.4** (`71cf58723` ≡ tag `v1.2.4`, frontend byte-idéntico). Su
+  "1.4.0" es numeración propia que choca con la del upstream. Upstream está en v1.4.5 (`e4a68a94`),
+  3.683 commits y ~245k líneas por delante.
+- Sin merge-base: comparar por archivo. Remoto local `upstream` → `../openGym`.
+
+### 1.2 Seguridad — CRÍTICO
+- **Escalada de privilegios (reproducida en local):** la política `"profiles: own write"` permite a
+  cualquier usuario autenticado `PATCH profiles SET role='admin'` con la anon key de la APK. Desde ahí
+  las políticas `"... admin read"` le dan lectura de todo `user_state` y puede deshabilitar cuentas.
+  Fix: `migrations/004_security_hardening.sql` (+ `migrations/down/`). Tests:
+  `supabase/tests/security.test.mjs` (fallan 2/4 sin 004, pasan 4/4 con 004).
+  **🔒 No desplegado: requiere aplicar 004 en producción (SQL Editor) — ver [Runbook](#runbook-de-despliegue-y-rollback).**
+- `invites: public valid` permite listar invitaciones válidas sin auth (bajo impacto; revisar en Fase 1).
+- `migrations/001` **no se aplica limpio** en un Postgres nuevo (funciones que referencian tablas
+  posteriores; triggers `SECURITY DEFINER` sin `search_path` que rompen el sign-up). Producción
+  funciona, luego **su esquema difiere de los archivos**. 🔒 Conviene un `supabase db dump --schema-only`
+  de producción para comparar (lo ejecuta el usuario).
+
+### 1.3 Sync (reproducido en `supabase/tests/sync-v1.test.mjs`)
+- Whole-state LWW sobre `user_state.state_json`. `active` nunca se sincroniza.
+- `sync-push` devuelve **500 en cada push real**: upserts a `workouts`, `workout_entries`,
+  `workout_sets`, `routines`, `routine_exercises`, `custom_exercises` fallan con
+  `invalid input syntax for type uuid` (ids `uid()` base36; `entry.id` es el id del ejercicio).
+  `bodyweight_logs`, `exercise_weights`, `user_settings` sí se escriben. El snapshot `user_state` se
+  guarda igual (paso 8), por eso los datos no se pierden y el pull funciona.
+- Único lector de tablas normalizadas: `frontend/src/views/Admin.jsx:30-34` (ve entrenos/rutinas
+  vacíos). El workflow keepalive solo consulta `profiles`.
+- Rutas de pérdida de datos en el cliente (`frontend/src/lib/sync.js`, `store/useStore.js`):
+  1. `scheduleSync` (móvil) ignora el resultado: no persiste `merged_S`, el cursor avanza → el
+     siguiente ciclo sube el estado viejo.
+  2. Edición durante un sync en curso: `setDirty(false)` al terminar la borra del pendiente.
+  3. Sign-out en móvil limpia el estado local antes de que corra el push diferido.
+  4. Conflicto por reloj: `client_updated_at` (reloj del teléfono) vs `updated_at` del servidor; un
+     reloj adelantado pisa la cuenta (test lo demuestra).
+  5. `mergePullIntoS` no mezcla sobre `DEF` (claves faltantes quedan ausentes).
+
+### 1.4 Lógica de series
+- Sets sin id (índice). `setType:'warmup'`, `result:'failed'|'invalid'`, `rir|rpe`. Predicados en
+  `lib/history.js:184-189` (`countsForVolume` = trabajo y no inválida; `countsForPR` = trabajo y completada).
+- Numeración por índice: un calentamiento da **W,2,3** (`views/Workout.jsx:60-68`,
+  `lib/export-history.js:75`).
+- Marcar W una serie planificada no añade series pero la sesión cuenta como fallo de progresión sin
+  aviso (`lib/progression.js:111`).
+- No aplican predicados: `lib/effort.js:43-48`, `lib/muscles.js:109-119`, `views/Stats.jsx:170`,
+  `lib/import-csv.js:441`, `lib/demoSeed.js:137`.
+- No existen: calculadora de discos, drop sets, config de máquina/lingotes.
+
+### 1.5 UI (capturas reales en `_private-fixtures/screens/`, fuera del repo)
+- **UI-01 Plan:** `.tag` sin `min-width/max-width/ellipsis` y con `capitalize` (`index.css:362-367`);
+  la columna del día mide **0 px** (Playwright) / 52 px "Lunes" en el emulador. Test e2e documentado.
+- **UI-02 Cronómetro:** `#timer` fijo sobre el tab bar (109 px + tab bar 60 px de 866 px de alto) tapa
+  Anterior/Siguiente, "Añadir ejercicio" y "Terminar antes". Fondo 97 % opaco, ±15 s en verde sobre gris.
+  El toast (`z-index 200`) cae encima del timer.
+- El tab bar tapa la 3.ª fila de series en el entrenamiento activo.
+- Tres indicadores de progreso (barra, chips `exnav`, "Ejercicio X / Y") y dos botones de terminar.
+- Nombres de ejercicio en inglés; "[warmup]" sin traducir en "La última vez"; aria-labels en inglés;
+  rutinas starter en inglés; pills "Minimizar / toca para pausar" sobre cada GIF.
+- El permiso de notificaciones se pide al completar la primera serie (interrumpe el entrenamiento).
+- Atrás: cierra hojas correctamente; desde el entrenamiento vuelve a Inicio (sesión sigue activa).
+- Teclado: el emulador usa teclado flotante; validar en teléfono real.
+
+### 1.6 Legacy y código muerto (evidencia por grep; a confirmar con 2.ª opinión antes de borrar)
+- Backend Node `api/` (+ `docker-compose.yml`, `Dockerfile`, `render.yaml`, `web/nginx.conf`,
+  `nginx.conf` duplicado idéntico). Referencias vivas en el frontend: `lib/api.js` (passkeys),
+  `Workout.jsx:317-340` (POST `/api/activity` cada 20 s), `store/useUI.js:12-13` (`/api/push/rest-timer`),
+  fallback en `useStore.js` (`/api/*`), `Login.jsx`, `Settings.jsx` (PushCard), `Admin.jsx`
+  (`/api/admin/*`), proxy de Vite.
+- `website/` (sitio estático), `lib/push.js` (web push), `components/NumField.jsx` (0 importadores),
+  `components/Stepper.jsx` (shim), `TextArea`, `isTimed`, `VAULT`; CSS `.bwin .divider .grid2 .t-* .ck`.
+- Duplicados: `m:ss` ×3 (`RestTimer.jsx:6`, `history.js` `fmtSec`, `Workout.jsx:50`),
+  `todayISO`≡`isoOf`, `WEEK_ORDER` duplicado (`Plan.jsx:51`, `DayChips.jsx:6`).
+- Se conservan: demo/`demoSeed.js` (fixtures de Playwright), `vercel.json`.
+
+### 1.7 Upstream aprovechable (tema → archivo upstream → versión → decisión)
+| Tema | Upstream | Ver. | Fork | Decisión |
+|---|---|---|---|---|
+| Nombres de ejercicio ES | `frontend/src/exercise-names/es.js` | 1.3.9 | no | **Portar en Fase 2**: los 1.324 ids del fork existen upstream (1.320 con igual nombre EN) y todos tienen traducción. Extraer subconjunto (~70 KB). AGPL. |
+| Calculadora de discos | `frontend/src/lib/plates.js` | 1.3.9–1.4.5 | no | Portar adaptado en Fase 3 |
+| Drop sets / rest-pause | `lib/history.js`, `workout-model.js` | 1.2.10+ | no | Diseño propio aditivo (`set.drops`) en Fase 3, tomando reglas de volumen del upstream |
+| Rest timer edge cases | `Workout.jsx`, `useUI.js` | 1.2.10–1.4.5 | parcial | Portar: quitar ejercicio detiene su timer; descartar detiene series cronometradas (Fase 1) |
+| Import Hevy | `lib/import-csv.js` | 1.2.10, 1.4.1 (#505) | parcial | Portar Smith machine y 2 entrenos/día (Fase 1) |
+| Búsqueda | `lib/exercises.js`, search | 1.3.8–1.4.5 | `lib/search.js` propio | Ideas de ranking/recientes en Fase 4 |
+| Teclado / safe areas | `use-sheet-keyboard`, `system-bars` | 1.3.6–1.4.5 | básico | Revisar en Fase 2 según bugs reales |
+| Sync merge | `sync-merge.js`, `_rev`+409 | 1.3.6 | LWW | Inspiración para el merge 3 vías (Fase 1) |
+| MCP | `mcp/src/server.js`, tools | 1.4.x | no | Fase 5: portar registro de tools y schemas zod; handlers sobre libs del fork |
+
+### 1.8 Repo
+- `LICENSE` había sido borrado (AGPL §4) → restaurado. NOTICE indica que es versión modificada de v1.2.4.
+- `workout_data.csv` y `plan-javier.json` (datos reales) dejaron de trackearse, **siguen en el
+  historial Git**; purgarlo es opcional (🔒 requiere force-push).
+- 🔒 `media/` (2.649 archivos del dataset) está versionado; upstream indica que esos medios nunca
+  tuvieron licencia abierta. Decidir si se conserva.
+- Rama `dev` atrasada respecto de `master` (sin commits propios).
+
+## 2. Arquitectura objetivo
+
+### 2.1 Autoridad de datos
+`user_state.state_json` es la única fuente funcional (verificado en 1.3). Plan: autoridad única; las
+escrituras normalizadas salen del sync (tablas se conservan, sin migraciones destructivas); Admin pasa
+a RPCs sobre `profiles` + `user_state`. 🔒 Confirmación opcional: logs de `sync-push` en el dashboard
+deberían mostrar el mismo 500.
+
+### 2.2 Protocolo de sync v2
+- **CAS atómico:** migración aditiva `user_state.rev bigint default 0`, `user_state.protocol smallint
+  default 1`; RPC `push_state(p_state jsonb, p_base_rev bigint, p_request_id uuid)` (`SECURITY
+  INVOKER`) que hace `UPDATE … SET state_json, rev=rev+1, protocol=2 WHERE user_id=auth.uid() AND
+  rev=p_base_rev RETURNING rev` en **una sentencia** (primera vez `INSERT … ON CONFLICT DO NOTHING`);
+  sin fila → `conflict` + estado/rev actuales. Nunca leer-y-luego-escribir.
+- **Idempotencia:** `sync_requests(user_id, request_id, result_rev, created_at)` PK compuesta, en la
+  misma transacción; purga a 7 días.
+- **Sin relojes:** decisiones solo por `rev` y generaciones locales.
+- **Cliente:** `S._gen` monotónico; `S._chg[col][id]=gen`; tombstones `S._del[col][id]=gen` (≥90 días
+  y hasta confirmación); base = último estado confirmado (`opengym-base.json` + `rev`). Push captura
+  `genSnapshot` y solo limpia `gen ≤ genSnapshot`.
+- **Merge 3 vías** (base/local/remoto por id): un lado cambió → ese; ambos con contenido distinto →
+  gana local y remoto va a `S._conflicts` (rutina remota además como copia "(conflicto)"); edición vs
+  eliminación → gana la edición; deduplicado por id; reintento con nuevo `request_id`, backoff, máx. 3.
+- **Transición APK antiguas:** cuenta `protocol=1` → comportamiento v1 intacto; cuenta `protocol=2` →
+  push legacy rechazado `409 upgrade_required` sin escribir (la APK vieja conserva sus datos dirty);
+  `sync_audit` registra rechazos (sin payload); test de no-bucle v1→v2.
+
+### 2.3 Seguridad, Admin y flags
+- Hotfix inmediato: `004_security_hardening.sql` (hecho, no desplegado).
+- Fase 1: `user_flags(user_id, role, mcp_enabled, …)` sin políticas de escritura para
+  `authenticated`; cambios solo vía RPC `SECURITY DEFINER` con `is_admin()`. Admin lee vía RPCs.
+  Nunca `service_role` en el cliente.
+
+### 2.4 Variantes de build (hecho ✅)
+| Variante | Paquete | Web | Supabase |
+|---|---|---|---|
+| normal | `ch.duartesantos.opengym` | `npm run build:mobile` | producción |
+| offline | `.offline` ("openGym OFFLINE") | `npm run build:offline` | ninguno |
+| local | `.local` ("openGym LOCAL") | `npm run build:local` | `supabase start` vía `10.0.2.2:54321` |
+| web (e2e) | — | `vite --mode e2e` | ninguno |
+Guard: Vite escribe `build-info.json {variant}` y falla si una variante de prueba contiene
+`.supabase.co` o la normal apunta a localhost; Gradle (`-Pvariant=`) falla si los assets son de otra
+variante o si se intenta un release de una variante de prueba. Los 6 casos verificados.
+
+## 3. Fases
+
+### Fase 0 — Auditoría y preparación · 🟡
+| # | Tarea | Estado |
+|---|---|---|
+| 0.1 | Preservar trabajo offline; variantes + guard; build normal y offline | ✅ `a9c0559`, `e93e52f`, `d33cfaf` |
+| 0.2 | LICENSE, NOTICE, datos personales fuera, `.DS_Store` | ✅ `631f4dc` |
+| 0.3 | Este documento, `AGENTS.md`, `CLAUDE.md` | ✅ |
+| 0.4 | Supabase local; reproducir 500; dependencias; RLS | ✅ `134b111`, `705aa83` — hallazgo crítico 1.2 |
+| 0.5 | Playwright (modo e2e, fixtures sintéticos, 360/412) | ✅ `49bd21a` |
+| 0.6 | Baseline de bugs en emulador con datos reales | ✅ (capturas privadas fuera del repo) |
+| 0.7 | Mapeo de ids con upstream | ✅ ver 1.7 |
+| 0.8 | Snapshot saneado para agentes secundarios | ⬜ (antes del primer uso de Codex) |
+**Puerta:** builds y guard ✅, 484 tests ✅, Supabase local ✅, Playwright smoke ✅, docs ✅.
+
+### Fase 1 — Estabilidad y limpieza · ⬜
+Tareas (dependencias entre paréntesis):
+1. Sync v2 (0.4): migración 005 aditiva + RPC `push_state`; Edge Function con ramas v1/v2; cliente con
+   generaciones, base y merge 3 vías; aplicar resultado también en móvil; `mergePullIntoS` sobre `DEF`.
+   Tests primero: una por cada ruta de pérdida (1.3), tabla de merge, integración (CAS concurrente,
+   idempotencia, v1↔v1 igual que hoy, v1→cuenta v2 rechazado sin pérdida ni bucle, RLS).
+   Archivos: `frontend/src/lib/sync.js`, `lib/db.js`, `store/useStore.js`,
+   `supabase/functions/sync-push|sync-pull`, `migrations/005_*.sql`. Review: Codex (alto valor).
+2. Sign-out seguro (1): push con timeout; si quedan pendientes → diálogo Reintentar / Exportar copia y
+   cerrar sesión / Cancelar; descartar con doble confirmación; respaldo automático
+   `opengym-signout-backup-<fecha>.json` (últimos 3) antes de limpiar.
+3. Admin (1): sin `/api/admin/*`; RPCs con `is_admin()`; `user_flags`; tests RLS/permisos.
+4. Eliminar legacy (1.6) con grep + build web/Android + smoke + 2.ª opinión Codex.
+5. Código muerto y duplicados (1.6).
+6. Lógica de series (1.4): numeración W,1,2,3 en UI y export; aviso "faltan N series de trabajo ·
+   + añadir"; predicados en effort/muscles/Stats/import; tests unitarios.
+7. Ports pequeños del upstream (1.7): timers al quitar/descartar; import Hevy.
+**Riesgos:** cambiar sync afecta APKs de amigos → transición por cuenta, sin despliegue sin OK.
+**Puerta:** tests nuevos verdes; review Codex sin críticos abiertos; app offline en emulador con datos
+reales (iniciar, registrar, terminar, reabrir, historial intacto).
+
+### Fase 2 — UI móvil · ⬜
+1. Plan: `.tag` con `min-width:0`, max-width flexible, ellipsis, sin `capitalize`; día con ancho fijo;
+   ocultar prefijo del día en el chip si el nombre empieza con él (solo display); tarjeta de plan
+   activo solo con >1 plan. Quitar `test.fail` de UI-01.
+2. Cronómetro: barra de una fila opaca y contrastada (−15 · tiempo · +15 · Saltar), espacio reservado;
+   toast desplazado; ocultar timer/tab bar con teclado (`visualViewport`).
+3. Entrenamiento: un indicador de progreso (`exnav`), un botón terminar; contraste de `.sethead`,
+   "La última vez" y series hechas; traducir "[warmup]"; tab bar no tapa filas.
+4. Hoja de clasificación: selección única tipo radio, etiquetas cortas.
+5. Traducciones: aria-labels, starter, Settings, Admin, `lib/api.js`; nombres ES de ejercicios (1.7);
+   búsqueda indexa ambos idiomas.
+6. AI slop: textos redundantes, `sparkles` solo para IA, Welcome solo sin datos, sin pills en medios.
+7. Teclado/modales/Atrás; pedir permiso de notificaciones fuera del entrenamiento.
+**Puerta:** capturas antes/después en emulador (360/412, fuente grande, gestos y 3 botones), visual
+Playwright aprobado (`test:visual` se crea aquí), sin scroll horizontal, timer no tapa acciones,
+cambio de app y vuelta correcto.
+
+### Checkpoint manual 🔒 (fin Entrega 1)
+El usuario prueba la app OFFLINE (y opcionalmente APK debug en su teléfono) y aprueba merge
+`next`→`master`, despliegue de 004/005 + `sync-push` v2, y alcance de la Entrega 2.
+
+### Fases 3–7 (se detallan al llegar)
+- **3 Registro:** `plates.js` adaptado (discos/barra/lingotes, total/por lado) con config por
+  ejercicio en `S.equipment`; drop sets `set.drops:[{w,r}]` (volumen suma segmentos; no PR ni
+  progresión); reps reales vs objetivo ("Incompleta" como etiqueta de `failed`); RIR/RPE existente.
+- **4 Catálogo:** favoritos/recientes, ranking, alias, perfil de equipamiento, duplicados de
+  `customEx` sin borrar, alternativas por músculo/equipamiento.
+- **5 MCP:** Edge Function (`@modelcontextprotocol/sdk` en Deno) + OAuth server de Supabase;
+  flag en `user_flags.mcp_enabled`; lectura, luego escritura con CAS + `request_id`; probar Claude y
+  documentar ChatGPT.
+- **6 Live Coach:** `active` sincronizado como subdocumento con revisión; comandos idempotentes;
+  "solo hoy" vs "cambiar rutina".
+- **7 Release:** regresión, backup/restore, RLS, APK firmada sobre la anterior, versión `1.5.0-b`.
+
+## 4. Testing
+| Capa | Comando | Qué cubre |
+|---|---|---|
+| Vitest | `cd frontend && npm test` | Lógica (484 base) |
+| Playwright | `cd frontend && npm run test:e2e` | Smoke de pestañas, UI-01; flujos críticos de Fase 2 |
+| Integración DB | `supabase start && supabase functions serve` (otra terminal) y `cd frontend && npm run test:db` | RLS, escalada, sync v1 (y v2 en Fase 1) |
+| Android | `bash frontend/scripts/android-test.sh <snapshot>`; `node frontend/scripts/android-cdp.mjs …` | Checklist manual asistida |
+Reglas: tests de bug primero (fallan antes del fix); fixtures sintéticos; no actualizar snapshots para
+esconder bugs; CI (Fase 1): `npm test` + build sin secretos.
+
+## 5. Agentes
+- Claude: principal (contexto, arquitectura, sync, UI, verificación, docs). CodeGraph para consultas.
+- Codex (`gpt-6.1-sol`; `-c model_reasoning_effort=high` para reviews): review del sync v2; 2.ª
+  opinión de borrados; tests puntuales. Orca/Antigravity: no en Entrega 1.
+- **Privacidad:** agentes secundarios solo sobre un snapshot saneado (`git archive HEAD`, sin `.git`,
+  sin `.env*`, keystores ni datos personales) con chequeo previo de patrones; sandbox read-only para
+  reviews; solo fixtures sintéticos; sus cambios vuelven como parche revisado.
+- Desviación del plan registrada: la infraestructura de Playwright la hizo Claude directamente (era
+  pequeña y el costo de coordinar no compensaba).
+
+## 6. Runbook de despliegue y rollback
+**Respaldo previo (usuario):** `supabase db dump --data-only -t public.user_state -t public.profiles
+-f <fuera-del-repo>.sql` con el proyecto enlazado, o export desde el dashboard.
+
+**Hotfix de seguridad 004 (urgente, independiente del resto):**
+1. Respaldo. 2. Dashboard → SQL Editor → pegar `migrations/004_security_hardening.sql` → Run.
+3. Verificar: con un usuario normal, `PATCH profiles {role:'admin'}` debe fallar; Admin sigue
+   pudiendo deshabilitar cuentas. 4. Rollback (solo si rompe algo): `migrations/down/004_…down.sql`.
+5. Revisar si algún perfil ya tiene `role='admin'` sin deberlo:
+   `select id, email, role, updated_at from profiles where role <> 'user';`
+
+**Sync v2 (tras Fase 1, orden compatible):** 1) migración 005 aditiva; 2) Edge Function v2 con rama
+v1 intacta, verificada con la APK actual en cuenta `protocol=1`; 3) APK nueva solo al dueño (cuenta
+→ v2), validar unos días; 4) amigos actualizan cuando quieran.
+**Rollback:** Edge Function → redeploy del commit anterior (v1 ignora `rev`); migraciones → scripts
+`down` (o dejarlas, no molestan); APK → hotfix con `versionCode` mayor (Android no permite
+downgrade sin desinstalar = pérdida de datos); campos nuevos del estado son aditivos (test de carga
+v2 en lógica v1); datos → restaurar dump o importar backup local; Git → revertir merge de la fase.
+
+## 7. Decision log
+| Fecha | Decisión | Motivo |
+|---|---|---|
+| 2026-12-01 | Fork + port selectivo (no migrar a upstream 1.4.5) | Simplicidad; upstream 25× más grande y con backend Node |
+| 2026-12-01 | Variantes normal/offline/local con guard Vite+Gradle | Impedir empaquetar config equivocada |
+| 2026-12-01 | Supabase local aplica `migrations/` como seeds (`supabase/config.toml`) + `supabase/local/00_local_only.sql` | Producción se aplicó por SQL Editor; no fingir historial de migraciones |
+| 2026-12-01 | Hotfix 004 separado del sync v2 | Es urgente y desplegable solo |
+| 2026-12-01 | `user_state.state_json` como autoridad (pendiente solo confirmación de logs) | Normalizadas nunca recibieron entrenos/rutinas; solo Admin las lee |
+| 2026-12-01 | Fixtures de Playwright generados en el navegador desde `demoSeed.js` | Sin datos reales; mismos módulos que la app |
+
+## 8. Pendientes del usuario 🔒
+1. **Aplicar `004_security_hardening.sql` en producción** (urgente) y revisar perfiles con rol ≠ user.
+2. Opcional: logs de `sync-push` (confirmar 500) y `supabase db dump --schema-only` de producción.
+3. Decidir sobre `media/` y sobre purgar datos personales del historial Git.
+4. Checkpoint de la Entrega 1.
+
+## Handoff
+- **Rama de trabajo:** `phase/0-audit` (sale de `next`, que sale de `master`). `master` intacto.
+- **Siguiente tarea:** 0.8 snapshot saneado → cerrar Fase 0 (merge a `next`) → Fase 1.1 sync v2.
+- **Entorno:** ver `AGENTS.md`. Supabase local: `supabase start` (+ `supabase functions serve` para
+  tests de sync). App de pruebas en emulador: `openGym OFFLINE` sembrada con
+  `D:\Proyectos\GYM\_private-fixtures\state-native.json` (re-sembrar con
+  `SKIP_BUILD=1 bash frontend/scripts/android-test.sh <snapshot>`).
+- **No hacer:** instalar la variante normal sobre la app logueada del emulador; tocar producción;
+  pasar datos reales a agentes secundarios.
