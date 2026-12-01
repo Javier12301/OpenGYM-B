@@ -173,8 +173,8 @@ variante o si se intenta un release de una variante de prueba. Los 6 casos verif
 | 0.5 | Playwright (modo e2e, fixtures sintéticos, 360/412) | ✅ `49bd21a` |
 | 0.6 | Baseline de bugs en emulador con datos reales | ✅ (capturas privadas fuera del repo) |
 | 0.7 | Mapeo de ids con upstream | ✅ ver 1.7 |
-| 0.8 | Snapshot saneado para agentes secundarios | ⬜ (antes del primer uso de Codex) |
-**Puerta:** builds y guard ✅, 484 tests ✅, Supabase local ✅, Playwright smoke ✅, docs ✅.
+| 0.8 | Snapshot saneado para agentes secundarios (`scripts/agent-snapshot.sh`) | ✅ detector probado con la config real plantada |
+**Puerta:** builds y guard ✅, 484 tests ✅, Supabase local ✅, Playwright smoke ✅, docs ✅. Cerrada 2026-12-01 (merge a `next`). La APK `.local` contra Supabase local se valida en Fase 1.1 (es donde se usa).
 
 ### Fase 1 — Estabilidad y limpieza · ⬜
 Tareas (dependencias entre paréntesis):
@@ -243,6 +243,7 @@ esconder bugs; CI (Fase 1): `npm test` + build sin secretos.
 
 ## 5. Agentes
 - Claude: principal (contexto, arquitectura, sync, UI, verificación, docs). CodeGraph para consultas.
+- Snapshot: `bash scripts/agent-snapshot.sh` (opcional `AGENT_DIFF=next..HEAD` → `REVIEW.diff`).
 - Codex (`gpt-6.1-sol`; `-c model_reasoning_effort=high` para reviews): review del sync v2; 2.ª
   opinión de borrados; tests puntuales. Orca/Antigravity: no en Entrega 1.
 - **Privacidad:** agentes secundarios solo sobre un snapshot saneado (`git archive HEAD`, sin `.git`,
@@ -287,8 +288,8 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 4. Checkpoint de la Entrega 1.
 
 ## Handoff
-- **Rama de trabajo:** `phase/0-audit` (sale de `next`, que sale de `master`). `master` intacto.
-- **Siguiente tarea:** 0.8 snapshot saneado → cerrar Fase 0 (merge a `next`) → Fase 1.1 sync v2.
+- **Rama de trabajo:** `phase/1-stability` (sale de `next`, que ya incluye Fase 0). `master` intacto.
+- **Siguiente tarea:** Fase 1.1 sync v2 (rama `phase/1-stability`): tests de las rutas de pérdida primero.
 - **Entorno:** ver `AGENTS.md`. Supabase local: `supabase start` (+ `supabase functions serve` para
   tests de sync). App de pruebas en emulador: `openGym OFFLINE` sembrada con
   `D:\Proyectos\GYM\_private-fixtures\state-native.json` (re-sembrar con
