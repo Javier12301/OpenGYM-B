@@ -39,7 +39,7 @@ export async function getDB() {
   return _db
 }
 
-const WEB = { cursor: 'gym_sync_last_pulled_at', dirty: 'gym_sync_dirty' }
+const WEB = { cursor: 'gym_sync_last_pulled_at', dirty: 'gym_sync_dirty', base: 'gym_sync_base' }
 const webGet = k => { try { return localStorage.getItem(k) } catch (e) { return null } }
 const webSet = (k, v) => { try { localStorage.setItem(k, v) } catch (e) { /* private mode */ } }
 
@@ -78,8 +78,30 @@ export async function isDirty() {
   return result.values?.[0]?.value === '1'
 }
 
+// Sync v2 base: the last state this device and the server agreed on, with its revision and the
+// account it belongs to (a base from another account is worthless and is ignored).
+export async function loadBase(userId) {
+  let raw
+  if (!MOBILE) raw = webGet(WEB.base)
+  else {
+    const db = await getDB()
+    raw = (await db.query("SELECT value FROM sync_meta WHERE key = 'base'")).values?.[0]?.value
+  }
+  try {
+    const b = raw ? JSON.parse(raw) : null
+    return b && b.userId === userId && Number.isFinite(b.rev) ? { rev: b.rev, state: b.state } : null
+  } catch { return null }
+}
+
+export async function saveBase(userId, { rev, state }) {
+  const raw = JSON.stringify({ userId, rev, state })
+  if (!MOBILE) return webSet(WEB.base, raw)
+  const db = await getDB()
+  await db.run("INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('base', ?)", [raw])
+}
+
 export async function resetDB() {
-  if (!MOBILE) { webSet(WEB.cursor, '0'); webSet(WEB.dirty, '0'); return }
+  if (!MOBILE) { webSet(WEB.cursor, '0'); webSet(WEB.dirty, '0'); try { localStorage.removeItem(WEB.base) } catch { /* */ } return }
   const db = await getDB()
   await db.run('DELETE FROM sync_meta')
   console.warn('[db] resetDB: sync_meta cleared')

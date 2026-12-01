@@ -5,8 +5,12 @@ import { registerCustom } from '../lib/exercises.js'
 import { DEMO, DEMO_SEEDED } from '../lib/demo.js'
 import { MOBILE, nativeLoad, nativeSave, syncReminder } from '../lib/mobile.js'
 import { supabase, supabaseConfigured, getSession, supabaseSignOut } from '../lib/supabase.js'
-import { syncWithSupabase, scheduleSync } from '../lib/sync.js'
-import { setDirty } from '../lib/db.js'
+import { syncWithSupabase } from '../lib/sync.js'
+import { setDirty, resetDB } from '../lib/db.js'
+import { rebaseEdits } from '../lib/sync-engine.js'
+import { recordConflicts, hasUnsynced } from '../lib/sync-merge.js'
+import { useUI } from './useUI.js'
+import { t } from '../lib/i18n.js'
 import { migratePlans, syncLegacyWeek } from '../lib/plans.js'
 
 const KEY = 'gym_state_v1'
@@ -82,8 +86,38 @@ export const useStore = create((set, get) => {
     }
   })
 
+  // One sync cycle, on every platform, and the result is always applied here: the mobile path
+  // used to drop it (audit loss path 1). Edits made while the cycle ran are re-applied on top
+  // and stay unsynced, so the next cycle sends them (loss path 2).
+  const runSync = async () => {
+    const u = get().user
+    if (!u) return null
+    const snapshot = get().S
+    const res = await syncWithSupabase(snapshot, u.id)
+    if (!res?.ok) {
+      const issue = res?.authExpired ? 'auth' : res?.offline ? 'offline' : res?.paused ? 'paused' : 'error'
+      if (issue === 'auth' && get().syncIssue !== 'auth') {
+        useUI.getState().toast(t('Session expired — sign in again to sync. Your data stays on this device.'))
+      }
+      set({ syncIssue: issue })
+      return res
+    }
+    const current = get().S
+    const { state, conflicts } = rebaseEdits(snapshot, current, res.state)
+    let next = Object.assign(clone(DEF), state, { active: current.active })
+    if (current._conflicts) next._conflicts = current._conflicts
+    next = recordConflicts(next, [...res.conflicts, ...conflicts])
+    persist(next, false)
+    const pending = hasUnsynced(get().S, res.base.state)
+    await setDirty(pending).catch(() => {})
+    set({ syncIssue: null })
+    if (pending) { clearTimeout(pushTm); pushTm = setTimeout(() => get().pushState(), 1500) }
+    return res
+  }
+
   // Everything a sign-out leaves behind on this device
   const clearLocalSession = () => {
+    resetDB().catch(() => {})
     get().setUser(null)
     localStorage.removeItem('gym_guest')
     localStorage.removeItem('gym_dirty')
@@ -95,6 +129,7 @@ export const useStore = create((set, get) => {
     S: (() => { const s = loadState(); registerCustom(s.customEx); return s })(),
     user: (() => { try { return JSON.parse(localStorage.getItem('gym_user')) || null } catch { return null } })(),
     ready: false,
+    syncIssue: null,   // null | 'auth' | 'offline' | 'paused' | 'error' (last sync attempt)
 
     // Mutate a draft of S via producer fn, then persist + schedule sync.
     update(mut, push = true) {
@@ -118,21 +153,8 @@ export const useStore = create((set, get) => {
       if (!u) return
       clearTimeout(pushTm)
 
-      // Supabase Serverless Sync
       if (supabaseConfigured) {
-        if (MOBILE) {
-          scheduleSync(get().S, u.id)
-        } else {
-          try {
-            const res = await syncWithSupabase(get().S, u.id)
-            if (res.ok && res.merged_S) {
-              persist(res.merged_S, false)
-            }
-          } catch (e) {
-            console.error('[pushState] Supabase sync error:', e)
-          }
-        }
-        return
+        try { return await runSync() } catch (e) { console.error('[sync]', e); return { error: e.message } }
       }
 
       // Legacy Node.js API fallback
@@ -148,17 +170,8 @@ export const useStore = create((set, get) => {
       const u = get().user
       if (!u) return
 
-      // Supabase Serverless Sync
       if (supabaseConfigured) {
-        try {
-          const res = await syncWithSupabase(get().S, u.id)
-          if (res.ok && res.merged_S) {
-            persist(res.merged_S, false)
-          }
-        } catch (e) {
-          console.error('[pullState] Supabase sync error:', e)
-        }
-        return
+        try { return await runSync() } catch (e) { console.error('[sync]', e); return { error: e.message } }
       }
 
       // Legacy Node.js API fallback

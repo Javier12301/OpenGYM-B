@@ -239,6 +239,7 @@ export default {
   'Account': 'Cuenta',
   'Signed in with passkey — data syncs to this profile.': 'Sesión iniciada con passkey — los datos se sincronizan con este perfil.',
   'Sign out?': '¿Cerrar sesión?',
+  'Session expired — sign in again to sync. Your data stays on this device.': 'La sesión expiró: vuelve a iniciar sesión para sincronizar. Tus datos siguen en este dispositivo.',
   'Your data is synced to your profile first, then cleared from this device.': 'Tus datos se sincronizan primero con tu perfil y luego se borran de este dispositivo.',
   'Sign out': 'Cerrar sesión',
   'Sign out everywhere?': '¿Cerrar sesión en todos los dispositivos?',
