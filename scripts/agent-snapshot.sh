@@ -28,7 +28,7 @@ check "$(find "$DEST" -name .git -o -name '_private-fixtures' -o -name '.env*')"
 check "$(grep -rIlE '[a-z]{20}\.supabase\.co' "$DEST" --exclude-dir=node_modules || true)" "hosted Supabase URL"
 check "$(grep -rIoE 'eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}' "$DEST" \
   | grep -vE 'supabase-demo|eyJpc3MiOiJzdXBhYmFzZS1kZW1v' || true)" "JWT"
-check "$(grep -rIlE 'service_role_key|SUPABASE_SERVICE_ROLE_KEY=[^ ]+|sk-[A-Za-z0-9]{20,}|BEGIN (RSA |EC )?PRIVATE KEY' "$DEST" || true)" "secret"
+check "$(grep -rIlE 'service_role_ke[y]|SUPABASE_SERVICE_ROLE_KE[Y]=[^ ]+|s[k]-[A-Za-z0-9]{20,}|BEGIN (RSA |EC )?PRIVATE KE[Y]' "$DEST" || true)" "secret"
 OWNER_EMAIL="$(git config user.email || true)"
 [ -n "$OWNER_EMAIL" ] && check "$(grep -rIl -F "$OWNER_EMAIL" "$DEST" || true)" "owner e-mail"
 
