@@ -9,7 +9,9 @@
     "build:mobile": "vite build --mode mobile && cap sync",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "build:offline": "vite build --mode offline && cap sync android",
+    "android:offline": "bash scripts/android-offline.sh"
   },
   "license": "AGPL-3.0-or-later",
   "dependencies": {

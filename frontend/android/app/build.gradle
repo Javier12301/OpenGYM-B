@@ -10,6 +10,7 @@ android {
         versionCode 6
         versionName "1.4.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders = [appLabel: "@string/app_name"]
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -31,6 +32,16 @@ android {
         }
     }
     buildTypes {
+        // `./gradlew assembleDebug -Poffline` (npm run android:offline): a test copy that installs
+        // beside the real app, under its own package id and launcher name, built without Supabase
+        // (see frontend/.env.offline) so nothing done in it can reach the production account.
+        debug {
+            if (project.hasProperty('offline')) {
+                applicationIdSuffix '.offline'
+                versionNameSuffix '-offline'
+                manifestPlaceholders = [appLabel: "openGym OFFLINE"]
+            }
+        }
         release {
             signingConfig signingConfigs.release
             minifyEnabled false
