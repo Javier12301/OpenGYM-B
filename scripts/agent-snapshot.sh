@@ -19,7 +19,7 @@ find "$DEST" \( -name '.env*' -o -name '*.jks' -o -name '*.keystore' -o -name 'k
   -o -name 'workout_data.csv' -o -name 'plan-javier.json' -o -name '*.hevy.csv' \
   -o -name 'opengym-state*.json' -o -name 'google-services.json' \) -print -exec rm -rf {} +
 
-if [ -n "${AGENT_DIFF:-}" ]; then git diff "$AGENT_DIFF" -- . ':(exclude)media' > "$DEST/REVIEW.diff"; fi
+if [ -n "${AGENT_DIFF:-}" ]; then git diff "$AGENT_DIFF" -- . ':(exclude)media' ':(exclude)scripts/agent-snapshot.sh' > "$DEST/REVIEW.diff"; fi
 
 fail=0
 check() { if [ -n "$1" ]; then echo "FORBIDDEN ($2):"; echo "$1" | head -5; fail=1; fi; }
