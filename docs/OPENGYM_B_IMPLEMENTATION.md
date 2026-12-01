@@ -34,7 +34,7 @@ Zustand 5 en Capacitor 7; datos locales (localStorage + archivo nativo) con sync
   las políticas `"... admin read"` le dan lectura de todo `user_state` y puede deshabilitar cuentas.
   Fix: `migrations/004_security_hardening.sql` (+ `migrations/down/`). Tests:
   `supabase/tests/security.test.mjs` (fallan 2/4 sin 004, pasan 4/4 con 004).
-  **🔒 No desplegado: requiere aplicar 004 en producción (SQL Editor) — ver [Runbook](#runbook-de-despliegue-y-rollback).**
+  **✅ Aplicado en producción 2026-12-01** (MCP `supabase-admin`, migraciones `004_security_hardening` + `004b_revoke_guard_trigger_exec`). Verificado: política vulnerable eliminada, trigger activo, `search_path` fijo en las 5 funciones, dueño sigue admin, sin roles ilegítimos. Respaldo previo: `_private-fixtures/prod-backups/2026-12-01-pre-004.sql` (fuera del repo).
 - `invites: public valid` permite listar invitaciones válidas sin auth (bajo impacto; revisar en Fase 1).
 - `migrations/001` **no se aplica limpio** en un Postgres nuevo (funciones que referencian tablas
   posteriores; triggers `SECURITY DEFINER` sin `search_path` que rompen el sign-up). Producción
@@ -302,7 +302,6 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 | 2026-12-01 | Fixtures de Playwright generados en el navegador desde `demoSeed.js` | Sin datos reales; mismos módulos que la app |
 
 ## 8. Pendientes del usuario 🔒
-1. **Aplicar `004_security_hardening.sql` en producción** (urgente) y revisar perfiles con rol ≠ user.
 3. Decidir sobre `media/` y sobre purgar datos personales del historial Git.
 4. Checkpoint de la Entrega 1.
 
@@ -313,5 +312,6 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
   tests de sync). App de pruebas en emulador: `openGym OFFLINE` sembrada con
   `D:\Proyectos\GYM\_private-fixtures\state-native.json` (re-sembrar con
   `SKIP_BUILD=1 bash frontend/scripts/android-test.sh <snapshot>`).
+- **Producción:** MCP `supabase` (solo lectura, uso diario) y `supabase-admin` (escritura; solo migraciones/deploys autorizados). Desde ahora `list_migrations` registra lo aplicado por MCP.
 - **No hacer:** instalar la variante normal sobre la app logueada del emulador; tocar producción;
   pasar datos reales a agentes secundarios.
