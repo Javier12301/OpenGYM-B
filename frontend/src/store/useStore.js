@@ -3,7 +3,7 @@ import { api } from '../lib/api.js'
 import { localTZ } from '../lib/format.js'
 import { registerCustom } from '../lib/exercises.js'
 import { DEMO, DEMO_SEEDED } from '../lib/demo.js'
-import { MOBILE, nativeLoad, nativeSave, syncReminder } from '../lib/mobile.js'
+import { MOBILE, nativeLoad, nativeSave, syncReminder, saveSignOutBackup } from '../lib/mobile.js'
 import { supabase, supabaseConfigured, getSession, supabaseSignOut } from '../lib/supabase.js'
 import { syncWithSupabase } from '../lib/sync.js'
 import { setDirty, resetDB } from '../lib/db.js'
@@ -102,6 +102,8 @@ export const useStore = create((set, get) => {
       set({ syncIssue: issue })
       return res
     }
+    // Signed out (or switched account) while the cycle ran: its result belongs to nobody here.
+    if (get().user?.id !== u.id) return res
     const current = get().S
     const { state, conflicts } = rebaseEdits(snapshot, current, res.state)
     let next = Object.assign(clone(DEF), state, { active: current.active })
@@ -190,8 +192,23 @@ export const useStore = create((set, get) => {
       } catch (e) { /* offline — keep local */ }
     },
 
+    // Sync before signing out and report whether anything would stay behind unsynced.
+    // { pending:false } or { pending:true, reason:'auth'|'offline'|'paused'|'timeout'|'error' }
+    async checkBeforeSignOut(timeoutMs = 8000) {
+      if (!supabaseConfigured || !get().user) return { pending: false }
+      const res = await Promise.race([
+        get().pushState(),
+        new Promise(r => setTimeout(() => r({ timeout: true }), timeoutMs)),
+      ])
+      if (res?.ok) return hasUnsynced(get().S, res.base.state) ? { pending: true, reason: 'edited' } : { pending: false }
+      const reason = res?.authExpired ? 'auth' : res?.offline ? 'offline' : res?.paused ? 'paused' : res?.timeout ? 'timeout' : 'error'
+      return { pending: true, reason }
+    },
+
+    // Clears this device. Callers check checkBeforeSignOut() first; an automatic copy of
+    // everything is saved regardless, so even a forced sign-out is recoverable.
     async signOut() {
-      try { await get().pushState() } catch (e) { /* */ }
+      await saveSignOutBackup(get().S)
       if (supabaseConfigured) {
         await supabaseSignOut().catch(() => {})
       } else {
@@ -201,7 +218,7 @@ export const useStore = create((set, get) => {
     },
 
     async signOutAll() {
-      await get().pushState()
+      await saveSignOutBackup(get().S)
       if (supabaseConfigured) {
         await supabaseSignOut().catch(() => {})
       } else {

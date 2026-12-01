@@ -12,7 +12,7 @@ import { t, LANGS, INSTR_LANGS } from '../lib/i18n.js'
 import { DEMO, REPO } from '../lib/demo.js'
 import { MOBILE, shareExport, syncReminder, onAppResume } from '../lib/mobile.js'
 import { supabaseConfigured, signInWithGoogle } from '../lib/supabase.js'
-import { loadStarterPlan, confirmSheet, importFromApp } from '../sheets.jsx'
+import { loadStarterPlan, confirmSheet, importFromApp, signOutFlow } from '../sheets.jsx'
 import Icon from '../components/Icon.jsx'
 import { Section, Row, SelectRow, Switch, Segmented, Button, TextField } from '../components/ui.jsx'
 
@@ -89,7 +89,7 @@ export default function Settings() {
         <Row icon="personCircle" iconTint="var(--acc)" title={user.name || user.email} subtitle={supabaseConfigured ? t('Cloud sync active (Supabase)') : t('Signed in')} />
         <Row icon="cloud" iconTint="var(--blue)" title={t('Sync now')} accessory="chevron" onClick={async () => { await pullState(); toast(t('Synced with cloud')) }} />
         {user.admin && <Row icon="wrench" iconTint="var(--indigo)" title={t('Admin dashboard')} accessory="chevron" onClick={() => nav('/admin')} />}
-        <Row icon="signOut" iconTint="var(--red)" title={t('Sign out')} danger onClick={() => confirmSheet({ title: t('Sign out?'), message: t('Your data is kept locally and in the cloud.'), confirmText: t('Sign out'), danger: true, onConfirm: () => { signOut(); nav('/home') } })} />
+        <Row icon="signOut" iconTint="var(--red)" title={t('Sign out')} danger onClick={() => signOutFlow({ exportBackup: doExport, done: () => nav('/home') })} />
       </> : supabaseConfigured ? <>
         <Row icon="lock" iconTint="var(--grey)" title={t('Local mode (No account)')} subtitle={t('Data is stored securely on this device.')} />
         <Row icon="sparkles" iconTint="var(--acc)" title={t('Sign in with Google')} subtitle={t('Enable cloud backup and multi-device sync.')} accessory="chevron" onClick={handleGoogleLogin} />

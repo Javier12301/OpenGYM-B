@@ -48,6 +48,52 @@ export function confirmSheet(opts) {
   ui().openSheet(close => <ConfirmDialog {...opts} close={close} />, { kind: 'center' })
 }
 
+/* ============================ safe sign-out ============================ */
+// Signing out empties this device. Sync first; if anything would stay behind, say so and let the
+// person choose. Every path saves an automatic copy before clearing (useStore.signOut).
+export function signOutFlow({ exportBackup, done }) {
+  const st = () => useStore.getState()
+  confirmSheet({
+    title: t('Sign out?'),
+    message: t('Synced data stays in your account. This device will be emptied.'),
+    confirmText: t('Sign out'), danger: true,
+    onConfirm: () => checkAndSignOut({ exportBackup, done }),
+  })
+  async function checkAndSignOut(opts) {
+    toast(t('Syncing…'))
+    const chk = await st().checkBeforeSignOut()
+    if (!chk.pending) { await st().signOut(); opts.done && opts.done(); return }
+    ui().openSheet(close => <PendingSignOut reason={chk.reason} close={close} {...opts}
+      retry={() => checkAndSignOut(opts)} />, { kind: 'center' })
+  }
+}
+const PENDING_WHY = {
+  auth: 'Your session expired, so the latest changes could not be uploaded.',
+  offline: 'You are offline, so the latest changes could not be uploaded.',
+  paused: 'The server is not responding, so the latest changes could not be uploaded.',
+  timeout: 'Syncing is taking too long, so the latest changes may not be uploaded.',
+  error: 'Syncing failed, so the latest changes could not be uploaded.',
+  edited: 'There are changes that have not been uploaded yet.',
+}
+function PendingSignOut({ reason, close, retry, exportBackup, done }) {
+  const signOut = async () => { close(); await useStore.getState().signOut(); done && done() }
+  return <div style={{ textAlign: 'center', padding: '4px 0' }}>
+    <h3 style={{ marginBottom: 8 }}>{t('Unsynced changes')}</h3>
+    <div className="muted" style={{ marginBottom: 18, lineHeight: 1.5 }}>{t(PENDING_WHY[reason] || PENDING_WHY.error)}</div>
+    <Button variant="primary" data-testid="signout-retry" onClick={() => { close(); retry() }}>{t('Try again')}</Button>
+    <div style={{ height: 8 }} />
+    <Button data-testid="signout-export" onClick={async () => { await exportBackup(); await signOut() }}>{t('Export a copy and sign out')}</Button>
+    <div style={{ height: 8 }} />
+    <Button variant="ghost" className="dim" data-testid="signout-force" onClick={() => {
+      close()
+      confirmSheet({ title: t('Discard unsynced changes?'), message: t('They stay only in an automatic copy on this device.'),
+        confirmText: t('Sign out anyway'), danger: true, onConfirm: signOut })
+    }}>{t('Sign out anyway')}</Button>
+    <div style={{ height: 8 }} />
+    <Button variant="ghost" className="dim" onClick={close}>{t('Cancel')}</Button>
+  </div>
+}
+
 /* ============================ starter plan ============================ */
 export function loadStarterPlan() {
   const [push, pull, legs] = starterRoutines()
