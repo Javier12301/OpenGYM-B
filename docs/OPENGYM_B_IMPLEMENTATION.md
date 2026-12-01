@@ -38,8 +38,28 @@ Zustand 5 en Capacitor 7; datos locales (localStorage + archivo nativo) con sync
 - `invites: public valid` permite listar invitaciones válidas sin auth (bajo impacto; revisar en Fase 1).
 - `migrations/001` **no se aplica limpio** en un Postgres nuevo (funciones que referencian tablas
   posteriores; triggers `SECURITY DEFINER` sin `search_path` que rompen el sign-up). Producción
-  funciona, luego **su esquema difiere de los archivos**. 🔒 Conviene un `supabase db dump --schema-only`
-  de producción para comparar (lo ejecuta el usuario).
+  funciona, luego **su esquema difiere de los archivos** (confirmado en 1.2b).
+
+### 1.2b Producción verificada (2026-12-01, MCP de Supabase en modo solo lectura)
+- Proyecto confirmado igual al de `frontend/.env`. 2 perfiles: el dueño (`admin`) y un amigo (`user`).
+  Ningún rol ilegítimo **todavía**. La política vulnerable `profiles: own write` está activa y no hay
+  trigger de protección → 004 sigue siendo urgente.
+- Tablas normalizadas: `workouts`, `workout_entries`, `workout_sets`, `routines`, `routine_exercises`,
+  `custom_exercises` = **0 filas**; `bodyweight_logs` 11, `exercise_weights` 97, `user_settings` 2.
+  Coincide exactamente con el 500 reproducido en local → **decisión 2.1 confirmada**.
+- `user_state` del dueño: 51 entrenos, mismos ids que el teléfono (hash idéntico), última escritura
+  2026-09-24. No hay pérdida de datos.
+- Esquema real ≠ archivos: `user_state` no tiene `client_updated_at` (el código no lo necesita).
+  `list_migrations` vacío: todo se aplicó por SQL Editor.
+- **Bug nuevo SYNC-06:** en 24 h, `sync-pull` recibió **62 POST con 401** (`missing sub claim`: el
+  cliente manda la anon key porque perdió la sesión pero sigue creyéndose logueado) y `sync-push`
+  ninguno. La app reintenta en silencio y los cambios nunca suben. Fix en Fase 1.1: un 401 marca la
+  sesión como expirada, conserva `dirty`, deja de reintentar y muestra "Sesión expirada — volvé a
+  entrar" sin borrar datos.
+- Security advisor: `search_path` mutable también en `epoch_ms_to_ts` y `set_updated_at`, y
+  `handle_new_user` con EXECUTE para anon/authenticated → agregados a 004 (el último no era
+  explotable: PostgREST no expone funciones de trigger). "Leaked password protection" desactivado:
+  irrelevante (solo Google OAuth).
 
 ### 1.3 Sync (reproducido en `supabase/tests/sync-v1.test.mjs`)
 - Whole-state LWW sobre `user_state.state_json`. `active` nunca se sincroniza.
@@ -120,7 +140,7 @@ Zustand 5 en Capacitor 7; datos locales (localStorage + archivo nativo) con sync
 ## 2. Arquitectura objetivo
 
 ### 2.1 Autoridad de datos
-`user_state.state_json` es la única fuente funcional (verificado en 1.3). Plan: autoridad única; las
+`user_state.state_json` es la única fuente funcional (verificado en 1.3 y en producción, 1.2b). Plan: autoridad única; las
 escrituras normalizadas salen del sync (tablas se conservan, sin migraciones destructivas); Admin pasa
 a RPCs sobre `profiles` + `user_state`. 🔒 Confirmación opcional: logs de `sync-push` en el dashboard
 deberían mostrar el mismo 500.
@@ -283,7 +303,6 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 
 ## 8. Pendientes del usuario 🔒
 1. **Aplicar `004_security_hardening.sql` en producción** (urgente) y revisar perfiles con rol ≠ user.
-2. Opcional: logs de `sync-push` (confirmar 500) y `supabase db dump --schema-only` de producción.
 3. Decidir sobre `media/` y sobre purgar datos personales del historial Git.
 4. Checkpoint de la Entrega 1.
 

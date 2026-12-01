@@ -49,3 +49,11 @@ CREATE TRIGGER trg_profiles_guard_privileged
 
 ALTER FUNCTION public.is_admin()        SET search_path = public;
 ALTER FUNCTION public.handle_new_user() SET search_path = public;
+-- Same fix for the remaining helpers flagged by the Supabase security advisor.
+ALTER FUNCTION public.epoch_ms_to_ts(bigint) SET search_path = public;
+ALTER FUNCTION public.set_updated_at()       SET search_path = public;
+
+-- handle_new_user only runs as the auth.users trigger and triggers don't need EXECUTE. PostgREST
+-- already hides trigger functions, so this is hygiene for the security advisor, not a live hole. (is_admin stays callable: the RLS policies
+-- evaluate it as the requesting role.)
+REVOKE EXECUTE ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
