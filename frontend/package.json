@@ -12,7 +12,9 @@
     "test:watch": "vitest",
     "build:offline": "vite build --mode offline && cap sync android",
     "build:local": "vite build --mode supalocal && cap sync android",
-    "android:test": "bash scripts/android-test.sh"
+    "android:test": "bash scripts/android-test.sh",
+    "test:e2e": "playwright test",
+    "test:db": "node --test ../supabase/tests/"
   },
   "license": "AGPL-3.0-or-later",
   "dependencies": {
@@ -34,6 +36,7 @@
     "@capacitor/assets": "^3.0.5",
     "@capacitor/cli": "^7.6.8",
     "@capacitor/ios": "^7.6.8",
+    "@playwright/test": "^1.65.2",
     "@vitejs/plugin-react": "^6.0.3",
     "vite": "^8.1.5",
     "vitest": "^4.1.10"

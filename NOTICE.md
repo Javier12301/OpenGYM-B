@@ -1,7 +1,12 @@
 # Third-party notices
 
 openGym — Copyright (C) 2026 Duarte Santos.
-openGym's own code is licensed under the **GNU AGPL v3.0** (GNU AGPL v3.0).
+openGym's own code is licensed under the **GNU AGPL v3.0** — full text in [`LICENSE`](LICENSE).
+
+**OpenGYM-B is a modified version of openGym.** It was forked from openGym v1.2.4
+(https://github.com/DuarteSantos8/openGym, tag `v1.2.4`) and changed from then on (Supabase sync,
+Spanish-first UI, native rest timer, routine drafts and more — see the git history). The
+modifications are licensed under the same AGPL v3.0.
 
 ## App store exception
 
@@ -51,6 +56,10 @@ languages in `frontend/src/instr/`, regenerated via `scripts/build-instructions.
 and animations (fetched into `media/` at build time) come from
 [**hasaneyldrm/exercises-dataset**](https://github.com/hasaneyldrm/exercises-dataset)
 and are **not** covered by openGym's AGPL license — they remain under that dataset's own terms.
-The media files are not distributed in this repository; they are downloaded from the upstream
-source on first run. If you redistribute openGym with the media included, review the upstream
-license first.
+The names, muscles and instructions originate from [**ExerciseDB v1**](https://exercisedb.dev/)
+by AscendAPI and reached openGym through that dataset under the MIT licence.
+
+This fork keeps a copy of the media under `media/` (the APK loads it from the jsDelivr CDN).
+Upstream openGym notes that the dataset's media was never openly licensed; whether this private,
+non-commercial fork keeps that copy is an open decision recorded in
+`docs/OPENGYM_B_IMPLEMENTATION.md`. Review the media terms before redistributing it.

@@ -54,6 +54,8 @@ export default defineConfig(({ mode }) => {
         '/gif': { target: media, changeOrigin: true }
       }
     },
-    build: { chunkSizeWarningLimit: 1500 }
+    build: { chunkSizeWarningLimit: 1500 },
+    // Vitest covers src/; e2e/ is Playwright's (npm run test:e2e).
+    test: { include: ['src/**/*.test.{js,jsx}'] }
   }
 })
