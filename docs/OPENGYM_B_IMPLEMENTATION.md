@@ -163,7 +163,7 @@ variante o si se intenta un release de una variante de prueba. Los 6 casos verif
 
 ## 3. Fases
 
-### Fase 0 — Auditoría y preparación · 🟡
+### Fase 0 — Auditoría y preparación · ✅
 | # | Tarea | Estado |
 |---|---|---|
 | 0.1 | Preservar trabajo offline; variantes + guard; build normal y offline | ✅ `a9c0559`, `e93e52f`, `d33cfaf` |
