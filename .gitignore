@@ -90,3 +90,8 @@ plan-javier.json
 *.hevy.csv
 opengym-state*.json
 _private-fixtures/
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
