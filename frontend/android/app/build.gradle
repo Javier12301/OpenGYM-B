@@ -1,5 +1,12 @@
 apply plugin: 'com.android.application'
 
+// Which web bundle this APK is for: normal (production), offline (no Supabase) or local
+// (`supabase start` on the dev machine). `-Poffline` is kept as a shorthand.
+def webVariant = (project.findProperty('variant') ?: (project.hasProperty('offline') ? 'offline' : 'normal')).toString()
+if (!(webVariant in ['normal', 'offline', 'local'])) {
+    throw new GradleException("Unknown -Pvariant=${webVariant} (normal | offline | local)")
+}
+
 android {
     namespace "ch.duartesantos.opengym"
     compileSdk rootProject.ext.compileSdkVersion
@@ -32,14 +39,13 @@ android {
         }
     }
     buildTypes {
-        // `./gradlew assembleDebug -Poffline` (npm run android:offline): a test copy that installs
-        // beside the real app, under its own package id and launcher name, built without Supabase
-        // (see frontend/.env.offline) so nothing done in it can reach the production account.
+        // Test copies: `./gradlew assembleDebug -Pvariant=offline|local` install beside the real
+        // app under their own package id and launcher name (see webVariant above).
         debug {
-            if (project.hasProperty('offline')) {
-                applicationIdSuffix '.offline'
-                versionNameSuffix '-offline'
-                manifestPlaceholders = [appLabel: "openGym OFFLINE"]
+            if (webVariant != 'normal') {
+                applicationIdSuffix ".${webVariant}"
+                versionNameSuffix "-${webVariant}"
+                manifestPlaceholders = [appLabel: "openGym ${webVariant.toUpperCase()}"]
             }
         }
         release {
@@ -77,4 +83,30 @@ try {
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+// Refuse to package web assets built for a different variant: frontend/vite.config.js writes
+// build-info.json next to the bundle and `cap sync` copies it here. Without this, building the
+// normal APK right after `npm run build:offline` would ship the test bundle under the real
+// package id (or the reverse). Release builds are always the normal variant.
+def verifyWebVariant = tasks.register('verifyWebVariant') {
+    def info = file('src/main/assets/public/build-info.json')
+    def expected = webVariant
+    inputs.property('variant', expected)
+    outputs.upToDateWhen { false }
+    doLast {
+        if (!info.exists()) {
+            throw new GradleException("No web bundle info at ${info}. Run the npm build for '${expected}' first (build:mobile / build:offline / build:local).")
+        }
+        def built = new groovy.json.JsonSlurper().parse(info).variant
+        if (built != expected) {
+            throw new GradleException("Web assets were built for '${built}' but this APK is '${expected}'. Rebuild the web bundle (npm run build:mobile / build:offline / build:local).")
+        }
+    }
+}
+preBuild.dependsOn verifyWebVariant
+gradle.taskGraph.whenReady { graph ->
+    if (webVariant != 'normal' && graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') }) {
+        throw new GradleException("Release builds must use the normal variant (got -Pvariant=${webVariant}).")
+    }
 }
