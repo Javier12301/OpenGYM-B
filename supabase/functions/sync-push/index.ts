@@ -187,12 +187,24 @@ serve(async (req: Request) => {
     const errors: string[] = []
     const written: Record<string, number> = {}
 
+    // '*' rather than naming `protocol`: this function must keep working before and after
+    // migration 005 adds that column.
     const { data: currentState, error: stateReadError } = await supabase
       .from('user_state')
-      .select('updated_at')
+      .select('*')
       .eq('user_id', userId)
       .maybeSingle()
     if (stateReadError) throw new Error(`user_state: ${stateReadError.message}`)
+    // This is the v1 protocol. Once a v2 app has synced the account, v1 writes are refused
+    // (the database enforces it too, see migrations/005_sync_v2.sql). A distinct 409 lets the
+    // old app keep its local data and stop, instead of retrying a generic 500.
+    if ((currentState?.protocol ?? 1) >= 2) {
+      console.warn('[sync-push] legacy client refused on a protocol 2 account', userId)
+      return new Response(
+        JSON.stringify({ ok: false, error: 'upgrade_required' }),
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
     const serverUpdatedAt = currentState?.updated_at ? Date.parse(currentState.updated_at) : 0
     if (serverUpdatedAt > client_updated_at) {
       return new Response(
