@@ -79,3 +79,14 @@ frontend/ios/App/DerivedData/
 data/secret
 data/vapid.json
 data/db.json
+
+# macOS metadata
+.DS_Store
+
+# Personal training data never belongs in the repo. Real snapshots and exports live outside it
+# (D:\Proyectos\GYM\_private-fixtures on the main dev machine); tests use synthetic fixtures.
+workout_data.csv
+plan-javier.json
+*.hevy.csv
+opengym-state*.json
+_private-fixtures/
