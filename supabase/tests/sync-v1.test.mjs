@@ -8,16 +8,14 @@ import { newUser, rest } from './helpers.mjs'
 
 import { syntheticState, v1PushBody, invoke } from './sync-fixtures.mjs'
 
-test('v1 push of a real-shaped state: user_state is saved but the response is 500', async () => {
+test('v1 push of a real-shaped state is saved and answered 200 (was a 500: old apps stayed unsynced)', async () => {
   const u = await newUser('sync')
   const S = syntheticState()
   const res = await invoke('sync-push', u.token, v1PushBody(S, Date.now()))
-  // Characterisation of the bug: the normalized upserts reject uid() ids (not UUIDs)...
-  assert.equal(res.status, 500, `expected the known 500, got ${res.status} ${res.text}`)
-  // ...yet the snapshot write at the end still lands, so the data itself is not lost.
+  assert.equal(res.status, 200, `${res.status} ${res.text}`)
   const st = await rest(u.token, `user_state?user_id=eq.${u.id}&select=state_json`)
   assert.equal(st.body[0].state_json.workouts[0].id, S.workouts[0].id)
-  // And nothing reached the normalized tables.
+  // The normalized tables are no longer written.
   const w = await rest(u.token, 'workouts?select=id')
   assert.equal(w.body.length, 0)
 })

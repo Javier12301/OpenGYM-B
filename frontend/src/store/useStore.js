@@ -285,6 +285,13 @@ export const useStore = create((set, get) => {
               get().setUser(u)
               // Non-blocking background sync
               get().pullState()
+              // Name and role come from the profile (the APK never read it, so Admin was
+              // unreachable on the phone). Background: the app is usable without it.
+              supabase.from('profiles').select('name, role').eq('id', u.id).single()
+                .then(({ data }) => {
+                  if (!data || get().user?.id !== u.id) return
+                  get().setUser({ ...get().user, name: data.name || u.name, admin: data.role === 'admin' })
+                }, () => {})
             }
           } catch (e) {
             console.warn('[boot] Supabase session check:', e)
