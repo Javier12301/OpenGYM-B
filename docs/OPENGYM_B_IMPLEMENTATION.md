@@ -226,6 +226,9 @@ variante o si se intenta un release de una variante de prueba. Los 6 casos verif
   Limitaciones: la prueba de mutación de SQL no sirve (cambió la firma de la RPC); en offline el diálogo
   tarda ~9 s (supabase-js reintenta; tope 8 s).
 - 1.2 Sign-out seguro ✅ (`9405b2225`).
+- 1.3 Admin ✅ (`0dce8190a`): lee `profiles` + `user_state` (política existente `state: admin read`), sin
+  `/api/admin/*`; marca cuentas con app vieja (protocol 1). Arreglo: en la APK `user.admin` nunca se cargaba.
+  `sync-push` v1 ya no escribe tablas normalizadas (respondía 500 siempre). `user_flags` → Fase 5.
 - Despliegue a producción: **pendiente de OK** (orden: 005 → `sync-push` → APK del dueño).
 
 Tareas (dependencias entre paréntesis):
@@ -334,6 +337,7 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 | 2026-12-01 | Sync v2 con base de 3 vías (último estado acordado) en vez de `_gen/_chg/_del` | Mismo resultado sin anotar cada edición; menos código tocado en la app |
 | 2026-12-01 | Reglas legacy y de `rev/protocol` en un trigger de BD, no en la Edge Function | Valen para cualquier escritor, incluidas funciones ya desplegadas |
 | 2026-12-01 | `_sid` (id de la copia local) en vez de heurística "dispositivo vacío" | Borrar el último registro es un borrado real; reinstalar/importar nunca borra |
+| 2026-12-02 | Admin sin RPCs nuevas ni `user_flags` | La política RLS de lectura admin ya existía; las flags no hacen falta hasta MCP |
 | 2026-12-01 | Variante `.local` vía `adb reverse` a 127.0.0.1 + network config solo en debug | 10.0.2.2 por http es contenido mixto dentro de la app https |
 
 ## 8. Pendientes del usuario 🔒
@@ -342,9 +346,9 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 
 ## Handoff
 - **Rama de trabajo:** `phase/1-stability` (sale de `next`, que ya incluye Fase 0). `master` intacto.
-- **Último commit:** `5a34b39b4` (fixes de la review de Codex del sync v2).
-- **Siguiente tarea:** Fase 1.3 Admin (RPCs con `is_admin()`, `user_flags`, quitar escrituras a tablas
-  normalizadas de `sync-push`). Después 1.4–1.7 y la puerta de Fase 1 (app OFFLINE con datos reales).
+- **Último commit:** `0dce8190a` (Admin sobre `user_state`).
+- **Siguiente tarea:** Fase 1.4 eliminar legacy (grep + 2.ª opinión de Codex antes de borrar), luego 1.5–1.7
+  y la puerta de Fase 1 (app OFFLINE con datos reales).
 - **APK `.local`:** `VARIANT=local bash frontend/scripts/android-test.sh`; sesión de prueba creando un
   usuario sintético en el stack local e inyectándola en `localStorage['sb-127-auth-token']` + reload
   (el login es solo Google).
