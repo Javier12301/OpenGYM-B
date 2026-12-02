@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { exOr } from '../lib/exercises.js'
-import { fmtSec, effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, sideReps, repStep, EFFORT, effortOf, stepEffort, capEffort, setTypeOf, setResultOf, isPRSet, repRange } from '../lib/history.js'
+import { fmtSec, setNumbers, missingWorkingSets, effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, sideReps, repStep, EFFORT, effortOf, stepEffort, capEffort, setTypeOf, setResultOf, isPRSet, repRange } from '../lib/history.js'
 import { fmtNum, fmtDate, todayISO, exCount, DAYN } from '../lib/format.js'
 import { beep, vibrate } from '../lib/sound.js'
 import { t } from '../lib/i18n.js'
@@ -70,6 +70,8 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
   const S = useStore(s => s.S)
   const working = useUI(s => s.work)
   const entry = S.active.entries[entryIdx]
+  const nums = setNumbers(entry.sets)
+  const missing = missingWorkingSets(entry)
   const ex = exOr(entry.id)
   const mode = modeOf({ ...(entry.target || {}), id: entry.id })
   const cardio = mode === 'cardio'
@@ -168,7 +170,7 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
         <button className={'n n-cls ' + setClassOf(s)} data-testid="set-class"
           aria-label={t('How did this set go?')}
           onClick={() => setClassSheet(s, (k, v) => onField(i, k, v === 'working' || v === 'completed' ? null : v))}>
-          {setClassMark(s) || (i + 1)}
+          {setClassMark(s) || nums[i]}
         </button>
         {cell(s, i, col1, 'w')}
         {col2 && cell(s, i, col2, 'r')}
@@ -183,6 +185,10 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
         {isPRSet(S, prBase, i) && <span className="setpr" data-testid="set-pr" title={t('New PR:')}><Icon name="trophy" /></span>}
         <Check checked={s.done} onChange={() => onToggle(i)} />
       </div>)}
+      {missing > 0 && <div className="setmiss" data-testid="sets-missing">
+        <span>{missing === 1 ? t('1 working set missing') : t('{0} working sets missing', missing)}</span>
+        <button className="link" onClick={onAddSet}>+ {t('Add set')}</button>
+      </div>}
       <div style={{ height: 8 }} />
       <div className="row">
         <Button size="sm" icon="minus" disabled={entry.sets.length <= 1} onClick={onRemoveSet}>{t('Remove set')}</Button>

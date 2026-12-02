@@ -50,3 +50,16 @@ describe('importing a Spanish Hevy export', () => {
     expect(p.badDates).toBe(1)
   })
 })
+
+describe('warm-ups in imported files (Fase 1.6)', () => {
+  it('stay warm-ups: no volume, no top weight, numbered W', () => {
+    const p = parseWorkoutCSV([HEVY,
+      'Push,"28 ago 2026, 18:46","28 ago 2026, 19:33",Bench Press (Barbell),0,warmup,100,5,',
+      'Push,"28 ago 2026, 18:46","28 ago 2026, 19:33",Bench Press (Barbell),1,normal,60,10,',
+    ].join('\n'), { unit: 'kg' })
+    const e = p.workouts[0].entries[0]
+    expect(e.sets.map(s => s.setType || 'working')).toEqual(['warmup', 'working'])
+    expect(p.workouts[0].vol).toBe(600)
+    expect(e.topW).toBe(60)
+  })
+})

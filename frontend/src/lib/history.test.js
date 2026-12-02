@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { modeOf, fmtSec, setLabel, defaultConfig, buildSets, exLine, workoutVolume, effortOf, stepEffort, capEffort, isBw, isPerSide, sideReps, repStep } from './history.js'
+import { modeOf, fmtSec, setNumbers, missingWorkingSets, setLabel, defaultConfig, buildSets, exLine, workoutVolume, effortOf, stepEffort, capEffort, isBw, isPerSide, sideReps, repStep } from './history.js'
 import { EXDB } from './exercises.js'
 
 // Real ids out of the shipped catalogue, so the body-part fallback is exercised for real.
@@ -390,5 +390,27 @@ describe('workoutVolume', () => {
   it('leaves an unloaded bodyweight set at zero volume rather than inventing a number', () => {
     const w = { entries: [{ id: BW, target: { bodyweight: true }, sets: [{ w: 0, r: 20, done: true }] }] }
     expect(workoutVolume(w)).toBe(0)
+  })
+})
+
+describe('set numbering and missing working sets (Fase 1.6)', () => {
+  it('numbers working sets on their own: W, 1, 2 — not W, 2, 3', () => {
+    const sets = [{ setType: 'warmup' }, {}, {}, { setType: 'warmup' }, { result: 'failed' }]
+    expect(setNumbers(sets)).toEqual(['W', '1', '2', 'W', '3'])
+  })
+
+  it('a planned working set re-marked as warm-up leaves one working set missing', () => {
+    const entry = { id: LIFT, target: { sets: 3, reps: 8 }, sets: [{ setType: 'warmup' }, {}, {}] }
+    expect(missingWorkingSets(entry)).toBe(1)
+    expect(missingWorkingSets({ ...entry, sets: [...entry.sets, {}] })).toBe(0)
+  })
+
+  it('planned warm-ups in a per-set plan are not counted as missing work', () => {
+    const target = { reps: 8, setPlan: [{ setType: 'warmup' }, {}, {}] }
+    expect(missingWorkingSets({ id: LIFT, target, sets: [{ setType: 'warmup' }, {}, {}] })).toBe(0)
+  })
+
+  it('cardio never reports missing sets', () => {
+    expect(missingWorkingSets({ id: CARDIO, target: { sets: 3 }, sets: [] })).toBe(0)
   })
 })

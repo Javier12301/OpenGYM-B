@@ -187,6 +187,24 @@ export const countsForProgress = countsForVolume
 // definition, and neither a failed nor an invalid set is a performance worth recording.
 export const countsForPR = s => setTypeOf(s) === 'working' && setResultOf(s) === 'completed'
 
+/** Row labels for a list of sets: warm-ups read "W" and working sets are numbered on their own,
+ *  so one warm-up gives W, 1, 2 instead of W, 2, 3. */
+export const setNumbers = sets => {
+  let n = 0
+  return (sets || []).map(s => (setTypeOf(s) === 'warmup' ? 'W' : String(++n)))
+}
+
+/** Working sets the plan asks for that the session does not have, e.g. after a planned set was
+ *  re-marked as a warm-up. Progression judges the session on its working sets, so without a
+ *  warning that session would quietly read as a miss. */
+export function missingWorkingSets(entry) {
+  const target = { ...((entry && entry.target) || {}), id: entry && entry.id }
+  if (modeOf(target) === 'cardio') return 0
+  const planned = hasSetPlan(target) ? planRows(target).filter(r => r.setType === 'working').length : (target.sets || 0)
+  const have = ((entry && entry.sets) || []).filter(s => setTypeOf(s) === 'working').length
+  return Math.max(0, planned - have)
+}
+
 // The rep target as a range. `reps` alone (every plan written before ranges existed) is a
 // range of one, which is why nothing had to be migrated. `repsMax` was already the ceiling
 // for bodyweight progression and `reps` was already the top of the range for the double

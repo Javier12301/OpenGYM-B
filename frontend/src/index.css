@@ -516,6 +516,9 @@ h4.sec{
 .chk:active{transform:scale(.9)}
 
 /* ------------------------------------------------------------- workout --- */
+.setmiss{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;
+  padding:8px 12px;border-radius:var(--r-sm, 10px);background:var(--surface-2);color:var(--orange);font-size:14px}
+.setmiss button{background:none;border:0;color:var(--acc);font:inherit;font-weight:600;padding:4px 0;flex:none}
 .wprog{height:4px;background:var(--surface-2);border-radius:99px;overflow:hidden;margin-bottom:16px}
 .wprog i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width var(--med) var(--ease)}
 .exmedia{position:relative;border-radius:var(--r-lg);overflow:hidden;background:#fff;margin-bottom:12px}
