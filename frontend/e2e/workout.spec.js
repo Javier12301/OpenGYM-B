@@ -36,3 +36,17 @@ test('the finish button fills in once every set is done', async ({ seeded: page 
   await page.reload()
   await expect(page.getByRole('button', { name: /^(Terminar|Finish)$/ })).toHaveClass(/primary/)
 })
+
+test('set classification: radio rows with short labels, one tap marks the set', async ({ seeded: page }) => {
+  await startWorkout(page)
+  await page.getByTestId('set-class').first().click()
+  await expect(page.getByRole('switch')).toHaveCount(0)
+  const radios = page.getByRole('radio')
+  await expect(radios).toHaveCount(5)
+  await expect(page.getByTestId('set-type-working')).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByTestId('set-result-completed')).toHaveAttribute('aria-checked', 'true')
+  // short: no per-option explanations
+  for (const r of await radios.all()) expect((await r.innerText()).length).toBeLessThan(20)
+  await page.getByTestId('set-type-warmup').click()
+  await expect(page.getByTestId('set-class').first()).toHaveText('W')
+})

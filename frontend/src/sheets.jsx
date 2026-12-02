@@ -1550,6 +1550,15 @@ export const SET_RESULTS = [
   ['failed', 'Failed', 'Performed, but short of the target — progression reads it as a miss.'],
   ['invalid', 'Invalid', 'It happened, but it does not count: bad form, wrong load, wrong machine.'],
 ]
+// One choice per axis, as radio rows: switches read as independent on/off toggles, which these
+// are not. Labels only — what each one does to volume and records is one line at the bottom.
+function ClassChoice({ group, value, label, icon, tint, checked, onPick }) {
+  return <button className="lrow tap" role="radio" aria-checked={checked} data-testid={'set-' + group + '-' + value} onClick={onPick}>
+    <span className="lrow-i" style={{ '--tint': tint }}><Icon name={icon} /></span>
+    <span className="lrow-m"><span className="lrow-t">{label}</span></span>
+    {checked && <Icon name="check" className="lrow-k" />}
+  </button>
+}
 function SetClass({ set, onPick, close }) {
   const type = setTypeOf(set)
   const result = setResultOf(set)
@@ -1557,20 +1566,19 @@ function SetClass({ set, onPick, close }) {
   return <>
     <h3>{t('How did this set go?')}</h3>
     <h4 className="sec">{t('Type')}</h4>
-    <div className="sect-b" style={{ marginBottom: 8 }}>
-      {SET_TYPES.map(([v, label, desc]) => <Row key={v} title={t(label)} subtitle={t(desc)}
-        icon={v === 'warmup' ? 'flame' : 'dumbbell'} iconTint={v === 'warmup' ? 'var(--orange)' : 'var(--acc)'}>
-        <Switch checked={type === v} data-testid={'set-type-' + v} onChange={() => pick('setType', v)} />
-      </Row>)}
+    <div className="sect-b" role="radiogroup" aria-label={t('Type')} style={{ marginBottom: 8 }}>
+      {SET_TYPES.map(([v, label]) => <ClassChoice key={v} group="type" value={v} label={t(label)} checked={type === v}
+        icon={v === 'warmup' ? 'flame' : 'dumbbell'} tint={v === 'warmup' ? 'var(--orange)' : 'var(--acc)'}
+        onPick={() => pick('setType', v)} />)}
     </div>
     <h4 className="sec">{t('Result')}</h4>
-    <div className="sect-b">
-      {SET_RESULTS.map(([v, label, desc]) => <Row key={v} title={t(label)} subtitle={t(desc)}
+    <div className="sect-b" role="radiogroup" aria-label={t('Result')}>
+      {SET_RESULTS.map(([v, label]) => <ClassChoice key={v} group="result" value={v} label={t(label)} checked={result === v}
         icon={v === 'completed' ? 'checkCircle' : v === 'failed' ? 'arrowDown' : 'xmark'}
-        iconTint={v === 'completed' ? 'var(--acc)' : v === 'failed' ? 'var(--yellow)' : 'var(--red)'}>
-        <Switch checked={result === v} data-testid={'set-result-' + v} onChange={() => pick('result', v)} />
-      </Row>)}
+        tint={v === 'completed' ? 'var(--acc)' : v === 'failed' ? 'var(--yellow)' : 'var(--red)'}
+        onPick={() => pick('result', v)} />)}
     </div>
+    <div className="small muted" style={{ marginTop: 10 }}>{t('Warm-up and invalid sets do not count for volume, records or progression.')}</div>
   </>
 }
 export const setClassSheet = (set, onPick) => ui().openSheet(close => <SetClass set={set} onPick={onPick} close={close} />)

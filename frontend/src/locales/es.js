@@ -165,6 +165,7 @@ export default {
   'Weights bumped to {0}': 'Pesos subidos a {0}',
   'Remove set': 'Quitar serie',
   'Add set': 'Añadir serie',
+  'Warm-up and invalid sets do not count for volume, records or progression.': 'Los calentamientos y las series inválidas no cuentan para volumen, récords ni progresión.',
   '15 s less': '15 s menos',
   '15 s more': '15 s más',
   '1 working set missing': 'Falta 1 serie de trabajo',
