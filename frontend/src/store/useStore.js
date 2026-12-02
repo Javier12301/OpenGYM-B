@@ -119,8 +119,13 @@ export const useStore = create((set, get) => {
     }
     // Signed out (or switched account) while the cycle ran: its result belongs to nobody here.
     if (get().user?.id !== u.id) return res
+    // The base must stay byte-for-byte what the server holds. Applying the state normalises it in
+    // place (migratePlans adds `key` to routine exercises); sharing objects with the base made the
+    // saved base differ from the server, so every cycle read the server as "edited there",
+    // brought deleted routines back and pushed in a loop.
+    const base = clone(res.base)
     const current = get().S
-    const { state, conflicts } = rebaseEdits(snapshot, current, res.state)
+    const { state, conflicts } = rebaseEdits(snapshot, current, clone(res.state))
     let next = Object.assign(clone(DEF), state, { active: current.active, _sid: current._sid })
     if (current._conflicts) next._conflicts = current._conflicts
     next = recordConflicts(next, [...res.conflicts, ...conflicts])
@@ -130,8 +135,8 @@ export const useStore = create((set, get) => {
     // deleted on this device and delete them everywhere.
     if (MOBILE) { clearTimeout(saveTm); saveTm = null; await nativeSave(get().S) }
     if (get().user?.id !== u.id) return res
-    await saveBase(u.id, res.base)
-    const pending = hasUnsynced(get().S, res.base.state)
+    await saveBase(u.id, base)
+    const pending = hasUnsynced(get().S, base.state)
     await setDirty(pending).catch(() => {})
     set({ syncIssue: null })
     if (pending) { clearTimeout(pushTm); pushTm = setTimeout(() => get().pushState(), 1500) }
