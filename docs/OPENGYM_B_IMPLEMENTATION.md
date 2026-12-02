@@ -146,6 +146,10 @@ a RPCs sobre `profiles` + `user_state`. 🔒 Confirmación opcional: logs de `sy
 deberían mostrar el mismo 500.
 
 ### 2.2 Protocolo de sync v2
+> **Implementado (2026-12-01)** con dos desvíos registrados en el Decision log: base de 3 vías en
+> lugar de `_gen/_chg/_del`, y reglas legacy en un trigger de BD. Lo que sigue es el diseño original;
+> el estado real está en "Sync v2 tal como quedó" al final de esta sección.
+
 - **CAS atómico:** migración aditiva `user_state.rev bigint default 0`, `user_state.protocol smallint
   default 1`; RPC `push_state(p_state jsonb, p_base_rev bigint, p_request_id uuid)` (`SECURITY
   INVOKER`) que hace `UPDATE … SET state_json, rev=rev+1, protocol=2 WHERE user_id=auth.uid() AND
@@ -163,6 +167,23 @@ deberían mostrar el mismo 500.
 - **Transición APK antiguas:** cuenta `protocol=1` → comportamiento v1 intacto; cuenta `protocol=2` →
   push legacy rechazado `409 upgrade_required` sin escribir (la APK vieja conserva sus datos dirty);
   `sync_audit` registra rechazos (sin payload); test de no-bucle v1→v2.
+
+**Sync v2 tal como quedó** (`migrations/005_sync_v2.sql`, `frontend/src/lib/sync-{merge,engine,transport}.js`):
+- Servidor: `push_state(p_state, p_base_rev, p_request_id, p_user)` `SECURITY DEFINER` fijado a
+  `auth.uid()`; `wrong_user` si la sesión cambió de cuenta. Trigger `user_state_versioning`: v1 en cuenta
+  protocol 1 → `rev+1`; en protocol 2 → `OG409 upgrade_required`; `rev`/`protocol` solo los cambia
+  `push_state` (flag de transacción), nunca hacia atrás. `sync_requests` cerrado a clientes; sin DELETE
+  de cliente sobre `user_state`. `sync_audit` no se hizo (los rechazos ya quedan en logs de la función).
+- Cliente: base = último estado acordado `{rev, state, sid}` (SQLite `sync_meta` / localStorage). `_sid`
+  identifica la copia local de los datos; cambia al reemplazarlos (instalación, reset, importar,
+  sign-out) y una base de otra copia se ignora → unión sin borrar nada. Sin base: se adopta la cuenta y
+  se suman los registros solo locales (sin el plan vacío inicial); con edits v1 sin enviar, merge con
+  local ganando. El orden de las colecciones sigue al lado que lo cambió (converge, sin pushes infinitos).
+- Store: ciclos serializados; resultado aplicado en todas las plataformas; la base se guarda después
+  de persistir el estado (incluido el archivo nativo); edits durante el ciclo se re-aplican y quedan
+  pendientes; sesión vencida → toast una vez y `syncIssue='auth'`.
+- Conflictos: gana local, la versión remota va a `S._conflicts` (300 entradas); rutinas además como copia
+  "(conflicto)" con id por contenido. **Pendiente (Fase 2):** UI para ver/resolver `_conflicts`.
 
 ### 2.3 Seguridad, Admin y flags
 - Hotfix inmediato: `004_security_hardening.sql` (hecho, no desplegado).
@@ -196,7 +217,17 @@ variante o si se intenta un release de una variante de prueba. Los 6 casos verif
 | 0.8 | Snapshot saneado para agentes secundarios (`scripts/agent-snapshot.sh`) | ✅ detector probado con la config real plantada |
 **Puerta:** builds y guard ✅, 484 tests ✅, Supabase local ✅, Playwright smoke ✅, docs ✅. Cerrada 2026-12-01 (merge a `next`). La APK `.local` contra Supabase local se valida en Fase 1.1 (es donde se usa).
 
-### Fase 1 — Estabilidad y limpieza · ⬜
+### Fase 1 — Estabilidad y limpieza · 🟡 en curso
+**Estado (2026-12-01):**
+- 1.1 Sync v2 ✅ en local (no desplegado): 530 Vitest, 30 tests de BD (`npm run test:db`), review de
+  Codex procesada (11 hallazgos: 10 corregidos en `5a34b39b4`, el de sign-out ya estaba en `9405b2225`).
+  Verificado en emulador con APK `.local`: login, sync en ambos sentidos con un 2.º dispositivo,
+  borrado+edición concurrentes, sign-out offline con diálogo y Reintentar, respaldos en `files/backups/`.
+  Limitaciones: la prueba de mutación de SQL no sirve (cambió la firma de la RPC); en offline el diálogo
+  tarda ~9 s (supabase-js reintenta; tope 8 s).
+- 1.2 Sign-out seguro ✅ (`9405b2225`).
+- Despliegue a producción: **pendiente de OK** (orden: 005 → `sync-push` → APK del dueño).
+
 Tareas (dependencias entre paréntesis):
 1. Sync v2 (0.4): migración 005 aditiva + RPC `push_state`; Edge Function con ramas v1/v2; cliente con
    generaciones, base y merge 3 vías; aplicar resultado también en móvil; `mergePullIntoS` sobre `DEF`.
@@ -300,6 +331,10 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 | 2026-12-01 | Hotfix 004 separado del sync v2 | Es urgente y desplegable solo |
 | 2026-12-01 | `user_state.state_json` como autoridad (pendiente solo confirmación de logs) | Normalizadas nunca recibieron entrenos/rutinas; solo Admin las lee |
 | 2026-12-01 | Fixtures de Playwright generados en el navegador desde `demoSeed.js` | Sin datos reales; mismos módulos que la app |
+| 2026-12-01 | Sync v2 con base de 3 vías (último estado acordado) en vez de `_gen/_chg/_del` | Mismo resultado sin anotar cada edición; menos código tocado en la app |
+| 2026-12-01 | Reglas legacy y de `rev/protocol` en un trigger de BD, no en la Edge Function | Valen para cualquier escritor, incluidas funciones ya desplegadas |
+| 2026-12-01 | `_sid` (id de la copia local) en vez de heurística "dispositivo vacío" | Borrar el último registro es un borrado real; reinstalar/importar nunca borra |
+| 2026-12-01 | Variante `.local` vía `adb reverse` a 127.0.0.1 + network config solo en debug | 10.0.2.2 por http es contenido mixto dentro de la app https |
 
 ## 8. Pendientes del usuario 🔒
 3. Decidir sobre `media/` y sobre purgar datos personales del historial Git.
@@ -307,7 +342,12 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 
 ## Handoff
 - **Rama de trabajo:** `phase/1-stability` (sale de `next`, que ya incluye Fase 0). `master` intacto.
-- **Siguiente tarea:** Fase 1.1 sync v2 (rama `phase/1-stability`): tests de las rutas de pérdida primero.
+- **Último commit:** `5a34b39b4` (fixes de la review de Codex del sync v2).
+- **Siguiente tarea:** Fase 1.3 Admin (RPCs con `is_admin()`, `user_flags`, quitar escrituras a tablas
+  normalizadas de `sync-push`). Después 1.4–1.7 y la puerta de Fase 1 (app OFFLINE con datos reales).
+- **APK `.local`:** `VARIANT=local bash frontend/scripts/android-test.sh`; sesión de prueba creando un
+  usuario sintético en el stack local e inyectándola en `localStorage['sb-127-auth-token']` + reload
+  (el login es solo Google).
 - **Entorno:** ver `AGENTS.md`. Supabase local: `supabase start` (+ `supabase functions serve` para
   tests de sync). App de pruebas en emulador: `openGym OFFLINE` sembrada con
   `D:\Proyectos\GYM\_private-fixtures\state-native.json` (re-sembrar con
