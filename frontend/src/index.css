@@ -176,6 +176,7 @@ body.resting #app{padding-bottom:calc(250px + var(--sab))}
   display:flex;align-items:center;justify-content:center;font-size:18px;
   transition:background var(--fast),transform var(--fast);
 }
+.iconbtn.primary{background:var(--acc);color:var(--on-acc)}   /* finish, once every set is done */
 .iconbtn:active{background:var(--surface-2);transform:scale(.92)}
 .iconbtn.on-ss{background:var(--acc-soft);color:var(--acc)}
 
@@ -526,8 +527,6 @@ h4.sec{
 .setmiss{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;
   padding:8px 12px;border-radius:var(--r-sm, 10px);background:var(--surface-2);color:var(--orange);font-size:14px}
 .setmiss button{background:none;border:0;color:var(--acc);font:inherit;font-weight:600;padding:4px 0;flex:none}
-.wprog{height:4px;background:var(--surface-2);border-radius:99px;overflow:hidden;margin-bottom:16px}
-.wprog i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width var(--med) var(--ease)}
 .exmedia{position:relative;border-radius:var(--r-lg);overflow:hidden;background:#fff;margin-bottom:12px}
 .exmedia img{width:100%;height:320px;object-fit:contain;display:block}
 .exmedia .gifhint,.exmedia .giftoggle{
@@ -546,7 +545,7 @@ h4.sec{
 
 .sethead{
   display:flex;align-items:center;gap:8px;padding:0 0 6px;
-  font-size:11px;color:var(--label-3);font-weight:500;text-transform:uppercase;letter-spacing:.045em;
+  font-size:11px;color:var(--label-2);font-weight:600;text-transform:uppercase;letter-spacing:.045em;
 }
 .sethead .n-sp{width:24px;flex:none}
 .sethead .w-sp{flex:1.4;text-align:center}
@@ -579,7 +578,7 @@ h4.sec{
 .setrow.eff3 .stp.eff button{width:20px}
 .setrow.eff3 .stp .num{font-size:14px}
 .setrow.done .n{background:var(--acc);color:var(--on-acc)}
-.setrow.done{opacity:.45}
+.setrow.done{opacity:.7}   /* done reads as done (green number + check), and stays legible */
 /* why the next target is what it is (issue #17) */
 .progline{
   display:flex;align-items:flex-start;gap:7px;margin:6px 0 2px;
