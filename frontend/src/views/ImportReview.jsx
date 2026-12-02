@@ -9,7 +9,7 @@ import { commitDraft, pendingCount, editStatus, removedOf, restoreRemoved } from
 import { exOr } from '../lib/exercises.js'
 import { exLine } from '../lib/history.js'
 import { activePlan } from '../lib/plans.js'
-import { t } from '../lib/i18n.js'
+import { t, exName } from '../lib/i18n.js'
 import { DAYN, DAYS, exCount, WEEK_ORDER } from '../lib/format.js'
 import { glyphOf } from '../lib/glyphs.js'
 import Icon from '../components/Icon.jsx'
@@ -185,7 +185,7 @@ function EditReview({ draft }) {
       <h4 className="sec">{t('Removed by the AI')}</h4>
       <div className="list" style={{ marginBottom: 12 }}>{gone.map(({ ex, idx }) => <div key={idx} className="item" data-testid="edit-removed">
         <div className="grow">
-          <div className="tt capitalize">{exOr(ex.id).n}</div>
+          <div className="tt capitalize">{exName(exOr(ex.id))}</div>
           <div className="ss">{exLine(ex, S.unit)}</div>
         </div>
         <Button size="sm" data-testid="edit-restore" onClick={() => editDraft(d => restoreRemoved(d, idx))}>{t('Restore')}</Button>

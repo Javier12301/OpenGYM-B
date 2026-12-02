@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { DAYN, uid, exCount, WEEK_ORDER, withoutDayPrefix } from '../lib/format.js'
-import { t } from '../lib/i18n.js'
+import { t, exName } from '../lib/i18n.js'
 import { dayAssignSheet, loadStarterPlan, planToolsSheet, planPickerSheet, collectionSheet } from '../sheets.jsx'
 import { activePlan, groupRoutines } from '../lib/plans.js'
 import { exOr } from '../lib/exercises.js'
@@ -18,7 +18,7 @@ export default function Plan() {
   const planCount = (S.plans || []).length
   const [q, setQ] = useState('')
   const [open, setOpen] = useState({})
-  const groups = groupRoutines(S.routines, q, id => exOr(id).n)
+  const groups = groupRoutines(S.routines, q, id => exName(exOr(id)))
   // Folders start closed once there is something to fold, so a long library is a short list of
   // collections; a search opens everything it matched.
   const expanded = name => !name || !!q.trim() || (open[name] ?? groups.length === 1)

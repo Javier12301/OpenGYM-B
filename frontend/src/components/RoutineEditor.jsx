@@ -7,7 +7,7 @@
 // and `{ name }` alternatives. They are rendered in place, with the same resolve choices.
 import { useStore } from '../store/useStore.js'
 import { exOr } from '../lib/exercises.js'
-import { t } from '../lib/i18n.js'
+import { t, exName } from '../lib/i18n.js'
 import { uid } from '../lib/format.js'
 import { supersetUnits, cleanupSg, exLine } from '../lib/history.js'
 import { Thumb } from './Media.jsx'
@@ -74,8 +74,8 @@ export default function RoutineEditor({ routine: r, edit, back, backLabel, draft
       const reorder = <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 'none', alignItems: 'center' }}>
         {i > 0 && <button className={'iconbtn' + (linkedPrev ? ' on-ss' : '')} title={t('Superset with exercise above')} style={{ width: 32, height: 28, borderRadius: 8, fontSize: 15 }} onClick={ev => { ev.stopPropagation(); toggleLink(i) }}><Icon name="link" /></button>}
         <div style={{ display: 'flex', gap: 2 }}>
-          <button className="iconbtn" aria-label="Move up" style={{ width: 28, height: 24, borderRadius: 7, fontSize: 12 }} onClick={ev => { ev.stopPropagation(); move(i, -1) }}><Icon name="chevronUp" /></button>
-          <button className="iconbtn" aria-label="Move down" style={{ width: 28, height: 24, borderRadius: 7, fontSize: 12 }} onClick={ev => { ev.stopPropagation(); move(i, 1) }}><Icon name="chevronDown" /></button>
+          <button className="iconbtn" aria-label={t('Move up')} style={{ width: 28, height: 24, borderRadius: 7, fontSize: 12 }} onClick={ev => { ev.stopPropagation(); move(i, -1) }}><Icon name="chevronUp" /></button>
+          <button className="iconbtn" aria-label={t('Move down')} style={{ width: 28, height: 24, borderRadius: 7, fontSize: 12 }} onClick={ev => { ev.stopPropagation(); move(i, 1) }}><Icon name="chevronDown" /></button>
         </div>
       </div>
       if (e.pending) return <div key={i}>
@@ -121,7 +121,7 @@ export default function RoutineEditor({ routine: r, edit, back, backLabel, draft
         }}>
           <Thumb ex={ex} />
           <div className="grow">
-            <div className="tt capitalize">{ex.n}{status && <span className={'tag' + (status === 'new' ? ' acc' : '')} data-testid={'edit-' + status} style={{ marginLeft: 6 }}>{t(status === 'new' ? 'Added' : 'Changed')}</span>}</div>
+            <div className="tt capitalize">{exName(ex)}{status && <span className={'tag' + (status === 'new' ? ' acc' : '')} data-testid={'edit-' + status} style={{ marginLeft: 6 }}>{t(status === 'new' ? 'Added' : 'Changed')}</span>}</div>
             <div className="ss">{exLine(e, S.unit)}</div>
             {altsToReview > 0 && <div className="small" style={{ color: 'var(--orange)' }}>{t(altsToReview === 1 ? '{0} alternative to review' : '{0} alternatives to review', altsToReview)}</div>}
           </div>

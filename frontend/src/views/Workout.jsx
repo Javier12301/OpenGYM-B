@@ -6,7 +6,7 @@ import { exOr } from '../lib/exercises.js'
 import { fmtSec, setNumbers, missingWorkingSets, effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, sideReps, repStep, EFFORT, effortOf, stepEffort, capEffort, setTypeOf, setResultOf, isPRSet, repRange } from '../lib/history.js'
 import { fmtNum, fmtDate, todayISO, exCount, DAYN } from '../lib/format.js'
 import { beep, vibrate } from '../lib/sound.js'
-import { t } from '../lib/i18n.js'
+import { t, exName } from '../lib/i18n.js'
 import Media from '../components/Media.jsx'
 import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, saveTopWeight, finishWorkout, workoutCompleteSheet, confirmSheet, setClassSheet, swapExerciseSheet, supersetSheet } from '../sheets.jsx'
 import Icon from '../components/Icon.jsx'
@@ -124,17 +124,17 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
   // as every other +/- field in the app.
   const cell = (s, i, col, cls) => (
     <div className={'stp ' + cls}>
-      <button aria-label="Decrease" onClick={() => bump(s, i, col, -1)}><Icon name="minus" /></button>
+      <button aria-label={t('Decrease')} onClick={() => bump(s, i, col, -1)}><Icon name="minus" /></button>
       {/* a typed effort is capped — there is no RPE 12, and 12 reps in reserve is a warm-up */}
       <span className="val"><NumberField decimal={col.dec} nullable={col.opt} value={s[col.f] ?? ''}
         onChange={v => onField(i, col.f, col.eff ? capEffort(col.eff, v) : v)} /></span>
-      <button aria-label="Increase" onClick={() => bump(s, i, col, 1)}><Icon name="plus" /></button>
+      <button aria-label={t('Increase')} onClick={() => bump(s, i, col, 1)}><Icon name="plus" /></button>
     </div>
   )
   return <>
     <Media ex={ex} key={entry.id} compact={compact} minimizable />
     <div className="row between" style={{ marginBottom: 6 }}>
-      <div style={{ fontSize: compact ? 17 : 20, fontWeight: 600, letterSpacing: '-.02em', textTransform: 'capitalize', lineHeight: 1.2 }}>{ex.n}</div>
+      <div style={{ fontSize: compact ? 17 : 20, fontWeight: 600, letterSpacing: '-.02em', lineHeight: 1.2 }}>{exName(ex)}</div>
       <div className="row" style={{ gap: 2 }}>
         {/* The machine is taken far more often than the routine is wrong, so swapping is one
             tap from the exercise itself rather than buried in the routine editor. */}
@@ -146,7 +146,7 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
       </div>
     </div>
     <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-      {entry.substituted && entry.plannedId && <span className="tag acc nocap"><Icon name="shuffle" />{t('instead of {0}', exOr(entry.plannedId).n)}</span>}
+      {entry.substituted && entry.plannedId && <span className="tag acc nocap"><Icon name="shuffle" />{t('instead of {0}', exName(exOr(entry.plannedId)))}</span>}
       {cardio && <span className="tag acc"><Icon name="figureRun" />{t('Cardio')}</span>}
       {/* You log the total; this is the split, so the set in front of you is unambiguous
           without the rep count having to mean two different things (issue #31). */}
@@ -226,7 +226,7 @@ function ExerciseNav({ entries, units, unitIdx, onPick }) {
         aria-current={cur ? 'true' : undefined}
         onClick={() => onPick(u[0])}>
         <span className="exnav-m">{done ? <Icon name="check" /> : cur ? '●' : u.length > 1 ? <Icon name="link" /> : null}</span>
-        <span className="exnav-n">{u.map(ix => exOr(entries[ix].id).n).join(' + ')}</span>
+        <span className="exnav-n">{u.map(ix => exName(exOr(entries[ix].id))).join(' + ')}</span>
       </button>
     })}
   </div>
@@ -269,7 +269,7 @@ function ActiveWorkout() {
   // behave exactly as they do for a reps set.
   const startTimed = (idx, i) => {
     const e = A.entries[idx]
-    useUI.getState().startWork(e.sets[i].sec || 45, exOr(e.id).n, elapsed => {
+    useUI.getState().startWork(e.sets[i].sec || 45, exName(exOr(e.id)), elapsed => {
       // The hold is tied to this entry and set. Finish, discard and swap stop it, but if the
       // workout moved on anyway, logging into whatever now sits at that index would be wrong.
       const now = useStore.getState().S.active?.entries[idx]
@@ -293,12 +293,12 @@ function ActiveWorkout() {
         // The Android notification says what is coming, not just that time is passing — the
         // whole point is reading it from another app. After the last exercise of a unit the
         // next set restarts the unit, so that is unit[0], superset or not.
-        if (isLastExInUnit && !unitDone) startRest(S.restSec, t('Rest'), t('Next: {0}', exOr(A.entries[unit[0]].id).n))
+        if (isLastExInUnit && !unitDone) startRest(S.restSec, t('Rest'), t('Next: {0}', exName(exOr(A.entries[unit[0]].id))))
         // Finishing an exercise earns the same rest as finishing a set within it — the muscle
         // does not know the set was the last one. The countdown names what is coming so it can
         // be read from the notification, and `cur` moves on underneath it. The one case with
         // no rest is the last unit of the session: there is nothing to be ready for.
-        else if (unitDone && !isLastUnit) startRest(S.restSec, t('Rest'), t('Next: {0}', exOr(A.entries[units[unitIdx + 1][0]].id).n))
+        else if (unitDone && !isLastUnit) startRest(S.restSec, t('Rest'), t('Next: {0}', exName(exOr(A.entries[units[unitIdx + 1][0]].id))))
         else if (unitDone) stopRest()
         if (unitDone) unitJustDone = true
         if (unitDone && isLastUnit) workoutDone = true      // last exercise's last set → done
