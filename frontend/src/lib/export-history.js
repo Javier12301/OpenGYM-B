@@ -72,10 +72,11 @@ export const toCSV = (S, workouts) => {
   return rows.map(row => row.map(csvField).join(',')).join('\r\n')
 }
 
-const jsonSet = (entry, set, label) => {
+const jsonSet = (entry, set, index, label) => {
   const mode = modeOf(cfgOf(entry))
-  // Working sets numbered on their own (1, 2, 3); a warm-up is "W", as on screen.
-  const out = { set: label === 'W' ? 'W' : Number(label), setType: setTypeOf(set), result: setResultOf(set) }
+  // `set` stays the numeric position (format v1 consumers); `label` is what the screen shows:
+  // working sets numbered on their own (1, 2, 3), a warm-up "W".
+  const out = { set: index + 1, label, setType: setTypeOf(set), result: setResultOf(set) }
   if (mode === 'cardio') {
     if (set && set.min != null) out.minutes = set.min
     if (set && set.speed != null) out.speed = set.speed
@@ -102,7 +103,7 @@ export const toJSON = (S, workouts, range) => ({
       exercises: listOf(workout.entries).filter(Boolean).map(entry => ({
         exerciseId: entry.id || '',
         name: exOr(entry.id).n,
-        sets: (done => setNumbers(done).map((label, i) => jsonSet(entry, done[i], label)))(listOf(entry.sets).filter(set => set && set.done))
+        sets: (done => setNumbers(done).map((label, i) => jsonSet(entry, done[i], i, label)))(listOf(entry.sets).filter(set => set && set.done))
       }))
     }
     const duration = Number(workout.end) - Number(workout.start)

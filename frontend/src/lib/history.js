@@ -201,7 +201,7 @@ export function missingWorkingSets(entry) {
   const target = { ...((entry && entry.target) || {}), id: entry && entry.id }
   if (modeOf(target) === 'cardio') return 0
   const planned = hasSetPlan(target) ? planRows(target).filter(r => r.setType === 'working').length : (target.sets || 0)
-  const have = ((entry && entry.sets) || []).filter(s => setTypeOf(s) === 'working').length
+  const have = ((entry && entry.sets) || []).filter(countsForProgress).length
   return Math.max(0, planned - have)
 }
 

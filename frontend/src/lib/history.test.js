@@ -414,3 +414,9 @@ describe('set numbering and missing working sets (Fase 1.6)', () => {
     expect(missingWorkingSets({ id: CARDIO, target: { sets: 3 }, sets: [] })).toBe(0)
   })
 })
+
+describe('missing working sets ignore invalid sets (Codex review)', () => {
+  it('an invalid set does not stand in for planned work', () => {
+    expect(missingWorkingSets({ id: LIFT, target: { sets: 3, reps: 8 }, sets: [{}, {}, { result: 'invalid' }] })).toBe(1)
+  })
+})

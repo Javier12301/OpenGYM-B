@@ -1389,6 +1389,8 @@ function SwapExercise({ entryIdx, close }) {
 
   const swap = ex => {
     close()
+    // A hold in progress belongs to the exercise being replaced; its sets are about to move.
+    useUI.getState().stopWork()
     update(s => {
       const a = s.active
       const e = a.entries[entryIdx]
@@ -1744,6 +1746,7 @@ function doFinishWorkout() {
     s.workouts.push(w)
     s.active = null
   })
+  useUI.getState().stopWork()
   useUI.getState().stopRest()
   beep(snd(), 880, 0.15); beep(snd(), 1100, 0.15, 0.18); beep(snd(), 1320, 0.3, 0.36)
   // A substitution you had not already saved is worth one question, once, after the session —

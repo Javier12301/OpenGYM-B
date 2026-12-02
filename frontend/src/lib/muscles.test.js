@@ -15,3 +15,12 @@ describe('muscle load counts working sets only (Fase 1.6)', () => {
     expect(loadOfActive({ entries: [{ id: LIFT, sets }] })).toEqual(loadOfActive({ entries: [{ id: LIFT, sets: [{ done: true }] }] }))
   })
 })
+
+describe('planned load counts working rows only (Codex review)', () => {
+  it('a planned warm-up row is not counted', async () => {
+    const { loadOfRoutine } = await import('./muscles.js')
+    const withWarm = loadOfRoutine({ ex: [{ id: LIFT, sets: 3, reps: 8, setPlan: [{ setType: 'warmup' }, {}, {}] }] })
+    const two = loadOfRoutine({ ex: [{ id: LIFT, sets: 2, reps: 8 }] })
+    expect(withWarm).toEqual(two)
+  })
+})

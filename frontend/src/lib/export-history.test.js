@@ -139,6 +139,7 @@ describe('set numbers in exports (Fase 1.6)', () => {
     const csvSets = toCSV(S, S.workouts).split('\r\n').slice(1).map(r => r.split(',')[3])
     expect(csvSets).toEqual(['W', '1', '2'])
     const json = toJSON(S, S.workouts)
-    expect(json.workouts[0].exercises[0].sets.map(s => s.set)).toEqual(['W', 1, 2])
+    expect(json.workouts[0].exercises[0].sets.map(s => s.label)).toEqual(['W', '1', '2'])
+    expect(json.workouts[0].exercises[0].sets.map(s => s.set)).toEqual([1, 2, 3])
   })
 })
