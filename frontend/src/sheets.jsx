@@ -393,7 +393,7 @@ function AddToRoutine({ ex, close }) {
         <div className="grow"><div className="tt">{r.name}</div><div className="ss">{exCount(r.ex.length)}</div></div>
         {r.ex.some(e => e.id === ex.id) && <span className="tag">{t('already in')}</span>}<Icon name="plus" className="chev" />
       </div>)}
-      <div className="item" onClick={() => pick('_new')}><span className="lrow-i" style={{ background: 'var(--surface-3)' }}><Icon name="sparkles" /></span>
+      <div className="item" onClick={() => pick('_new')}><span className="lrow-i" style={{ background: 'var(--surface-3)' }}><Icon name="plus" /></span>
         <div className="grow"><div className="tt">{t('New routine')}</div><div className="ss">{t('Create one and start with this exercise')}</div></div><Icon name="plus" className="chev" /></div>
     </div>
   </>
@@ -500,7 +500,7 @@ function ExercisePicker({ onPick, close }) {
     </div>}
     <div className="list">
       {bp !== '★' && <div className="item" onClick={() => customExSheet(null, ex => onPick(ex), q.trim())}>
-        <div className="thumb thumb-x"><Icon name="sparkles" /></div>
+        <div className="thumb thumb-x"><Icon name="pencil" /></div>
         <div className="grow"><div className="tt">{t('Create your own exercise')}</div><div className="ss">{t('name + body part, no animation')}</div></div><Icon name="plus" className="chev" />
       </div>}
       {f.slice(0, shown).map(e => <div key={e.id} className="item" onClick={() => onPick(e)}>
@@ -866,7 +866,7 @@ function PlanTools({ close }) {
     <input ref={fileRef} type="file" accept="application/json,.json" onChange={pickFile} hidden />
     <h4 className="sec">{t('Built a plan with an AI?')}</h4>
     <Button variant="ghost" icon="sparkles" data-testid="import-routine-open" onClick={() => { close(); importRoutineSheet() }}>{t('Import a routine')}</Button>
-    <div className="dim small" style={{ margin: '7px 2px 0', lineHeight: 1.4 }}>{t('Copy the instructions into any AI, paste back what it writes. Nothing is sent anywhere — you review everything before it is imported.')}</div>
+    <div className="dim small" style={{ margin: '7px 2px 0', lineHeight: 1.4 }}>{t('Copy the instructions into any AI and paste back what it writes. You review everything before it is imported.')}</div>
   </>
 }
 

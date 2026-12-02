@@ -86,11 +86,11 @@ export default function Settings() {
         <Row icon="signOut" iconTint="var(--red)" title={t('Sign out')} danger onClick={() => signOutFlow({ exportBackup: doExport, done: () => nav('/home') })} />
       </> : supabaseConfigured ? <>
         <Row icon="lock" iconTint="var(--grey)" title={t('Local mode (No account)')} subtitle={t('Data is stored securely on this device.')} />
-        <Row icon="sparkles" iconTint="var(--acc)" title={t('Sign in with Google')} subtitle={t('Enable cloud backup and multi-device sync.')} accessory="chevron" onClick={handleGoogleLogin} />
+        <Row icon="personCircle" iconTint="var(--acc)" title={t('Sign in with Google')} subtitle={t('Enable cloud backup and multi-device sync.')} accessory="chevron" onClick={handleGoogleLogin} />
       </> : MOBILE ? <>
         <Row icon="lock" iconTint="var(--acc)" title={t('All data stays on this phone')} subtitle={t('No account, no cloud — back it up anytime with Export below.')} />
       </> : DEMO ? <>
-        <Row icon="sparkles" iconTint="var(--acc)" title={t('You’re in the demo')} subtitle={t('Example data, stored only in this browser — change anything you like.')} />
+        <Row icon="info" iconTint="var(--acc)" title={t('You’re in the demo')} subtitle={t('Example data, stored only in this browser — change anything you like.')} />
         <Row icon="reset" iconTint="var(--blue)" title={t('Reset demo data')} accessory="chevron"
           onClick={() => confirmSheet({ title: t('Reset demo data?'), message: t('Puts the example plan, workouts and weigh-ins back the way they started.'), confirmText: t('Reset'), onConfirm: () => { resetDemo(); nav('/home'); toast(t('Demo data reset')) } })} />
       </> : (
@@ -176,7 +176,7 @@ export default function Settings() {
 
     {/* ---------- data: fill it, bring things over, back it up, wipe it ---------- */}
     <Section title={t('Data')}>
-      <Row icon="sparkles" iconTint="var(--acc)" title={t('Load starter plan (PPL)')} accessory="chevron" onClick={loadStarterPlan} />
+      <Row icon="clipboard" iconTint="var(--acc)" title={t('Load starter plan (PPL)')} accessory="chevron" onClick={loadStarterPlan} />
       <Row icon="shuffle" iconTint="var(--teal)" title={t('Import from another app')}
         subtitle={t('FitNotes, Strong, Hevy — or body weight from Apple Health')}
         accessory="chevron" onClick={() => importRef.current.click()} />

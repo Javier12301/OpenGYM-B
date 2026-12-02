@@ -165,6 +165,7 @@ export default {
   'Weights bumped to {0}': 'Pesos subidos a {0}',
   'Remove set': 'Quitar serie',
   'Add set': 'Añadir serie',
+  'Copy the instructions into any AI and paste back what it writes. You review everything before it is imported.': 'Copia las instrucciones en cualquier IA y pega lo que te responda. Revisas todo antes de importarlo.',
   'Push Day': 'Día de empuje',
   'Pull Day': 'Día de tirón',
   'Leg Day': 'Día de pierna',
