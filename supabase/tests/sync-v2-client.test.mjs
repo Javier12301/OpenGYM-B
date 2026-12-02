@@ -26,16 +26,18 @@ function device(user, { legacyDirty = false } = {}) {
       const r = await runSyncCycle({
         local: snapshot,
         transport: supabaseTransport(client, user.id),
-        store: { loadBase: async () => d.base, saveBase: async b => { d.base = structuredClone(b) }, legacyDirty: async () => legacyDirty },
+        store: { loadBase: async () => d.base, legacyDirty: async () => legacyDirty },
         newRequestId: randomUUID,
       })
-      if (r.ok) d.S = { ...rebaseEdits(snapshot, d.S, r.state).state, active: d.S.active }
+      // As the app does: apply the result, then keep the base it belongs to.
+      if (r.ok) { d.S = { ...rebaseEdits(snapshot, d.S, r.state).state, active: d.S.active }; d.base = structuredClone(r.base) }
       return r
     },
   }
   return d
 }
 const wids = S => S.workouts.map(w => w.id).sort()
+const order = S => S.workouts.map(w => w.id)
 const server = async u => (await rest(u.token, `user_state?user_id=eq.${u.id}&select=state_json,rev,protocol`)).body[0]
 
 test('two devices, offline edits on both, a deletion: everything converges with nothing lost', async () => {
@@ -99,4 +101,17 @@ test('an expired token stops the cycle without touching anything', async () => {
   const r = await d.sync()
   assert.ok(r.authExpired || r.error, JSON.stringify(r))
   assert.equal(d.base, null)
+})
+
+test('two devices that each added a workout end with the same order and stop pushing', async () => {
+  const u = await newUser('order')
+  const phone = device(u); const tablet = device(u)
+  phone.S = syntheticState(); await phone.sync()
+  tablet.S = { lang: 'es', workouts: [], routines: [], bodyweight: [] }; await tablet.sync()
+  phone.S.workouts.push({ id: 'p', entries: [] }); tablet.S.workouts.push({ id: 't', entries: [] })
+  await phone.sync(); await tablet.sync(); await phone.sync()
+  const rev = (await server(u)).rev
+  for (let i = 0; i < 4; i++) { await phone.sync(); await tablet.sync() }
+  assert.equal((await server(u)).rev, rev)
+  assert.deepEqual(order(phone.S), order(tablet.S))
 })

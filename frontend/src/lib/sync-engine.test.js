@@ -25,14 +25,18 @@ function device(base = null, legacyDirty = false) {
     base,
     store: {
       loadBase: async () => d.base && structuredClone(d.base),
-      saveBase: async b => { d.base = structuredClone(b) },
       legacyDirty: async () => legacyDirty,
     },
   }
   return d
 }
 let n = 0
-const cycle = (local, srv, dev) => runSyncCycle({ local, transport: srv.transport, store: dev.store, newRequestId: () => `req-${n++}` })
+// Like the store: the base is saved once the result has been applied.
+const cycle = async (local, srv, dev) => {
+  const r = await runSyncCycle({ local, transport: srv.transport, store: dev.store, newRequestId: () => `req-${n++}` })
+  if (r.ok) dev.base = structuredClone(r.base)
+  return r
+}
 const S = (...ids) => ({ lang: 'es', workouts: ids.map(id => ({ id })), routines: [], bodyweight: [] })
 const ids = s => s.workouts.map(w => w.id).sort()
 
@@ -135,8 +139,9 @@ describe('sync v2 cycle', () => {
   })
 
   it('a device that lost its local data does not wipe the account, even with a stale base', async () => {
-    const srv = fakeServer(S('a', 'b'), 2); const dev = device({ rev: 2, state: S('a', 'b') }, true)
-    const r = await cycle({ lang: 'es', workouts: [], routines: [], bodyweight: [] }, srv, dev)
+    // Cleared storage = a new copy of the data (new _sid) next to the old base.
+    const srv = fakeServer(S('a', 'b'), 2); const dev = device({ rev: 2, state: S('a', 'b'), sid: 'old' }, true)
+    const r = await cycle({ lang: 'es', workouts: [], routines: [], bodyweight: [], _sid: 'fresh' }, srv, dev)
     expect(ids(srv.state)).toEqual(['a', 'b'])
     expect(ids(r.state)).toEqual(['a', 'b'])
     expect(srv.pushes).toBe(0)
@@ -147,5 +152,40 @@ describe('sync v2 cycle', () => {
     await cycle({ ...S('a'), active: { start: 1 }, _conflicts: [{}] }, srv, dev)
     expect(srv.state.active).toBeUndefined()
     expect(srv.state._conflicts).toBeUndefined()
+  })
+
+  it('deleting the last workout on purpose is a real deletion, not mistaken for lost storage', async () => {
+    const srv = fakeServer(S('only'), 1); const dev = device({ rev: 1, state: S('only'), sid: 's1' })
+    await cycle({ ...S(), _sid: 's1' }, srv, dev)
+    expect(ids(srv.state)).toEqual([])
+  })
+
+  it('a new copy with only custom exercises keeps them when joining an account with data', async () => {
+    const srv = fakeServer({ ...S('a'), customEx: [{ id: 'c0' }] }, 3); const dev = device()
+    const r = await cycle({ ...S(), customEx: [{ id: 'mine' }], _sid: 'x' }, srv, dev)
+    expect(r.state.customEx.map(c => c.id)).toEqual(['c0', 'mine'])
+    expect(srv.state.customEx.map(c => c.id)).toEqual(['c0', 'mine'])
+    expect(ids(srv.state)).toEqual(['a'])
+  })
+
+  it("a fresh copy's empty starter plan is not added to an account that has plans", async () => {
+    const plans = [{ id: 'p1', name: 'PPL', week: { mon: 'r1' } }]
+    const srv = fakeServer({ ...S('a'), plans, activePlanId: 'p1' }, 2); const dev = device()
+    const r = await cycle({ ...S(), plans: [{ id: 'fresh', name: 'My plan', week: {} }], activePlanId: 'fresh', _sid: 'x' }, srv, dev)
+    expect(r.state.plans.map(p => p.id)).toEqual(['p1'])
+    expect(r.state.activePlanId).toBe('p1')
+    expect(srv.pushes).toBe(0)
+  })
+
+  it('two devices each adding a workout converge, then stay quiet (no push churn)', async () => {
+    const srv = fakeServer(S('old'), 1)
+    const A = device({ rev: 1, state: S('old') }); const B = device({ rev: 1, state: S('old') })
+    let a = (await cycle(S('old', 'a'), srv, A)).state
+    let b = (await cycle(S('old', 'b'), srv, B)).state
+    a = (await cycle(a, srv, A)).state
+    const before = srv.pushes
+    for (let i = 0; i < 6; i++) { a = (await cycle(a, srv, A)).state; b = (await cycle(b, srv, B)).state }
+    expect(srv.pushes).toBe(before)
+    expect(a.workouts.map(w => w.id)).toEqual(b.workouts.map(w => w.id))
   })
 })

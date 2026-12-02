@@ -23,9 +23,11 @@ export function supabaseTransport(supabase, userId) {
     },
     async push(state, baseRev, requestId) {
       const { data, error } = await supabase.rpc('push_state', {
-        p_state: state, p_base_rev: baseRev, p_request_id: requestId,
+        p_state: state, p_base_rev: baseRev, p_request_id: requestId, p_user: userId,
       })
       if (error) throw classify(error)
+      // The session now belongs to another account than the one this cycle started for.
+      if (data?.status === 'wrong_user') throw fail('auth', 'wrong_user')
       return data
     },
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { merge3, canon, hasUnsynced, syncable, recordConflicts } from './sync-merge.js'
+import { merge3, adoptUnion, canon, hasUnsynced, syncable, recordConflicts } from './sync-merge.js'
 
 const w = (id, extra = {}) => ({ id, d: '2026-11-24', entries: [], ...extra })
 const base = () => ({
@@ -88,7 +88,16 @@ describe('merge3 — both sides changed the same record', () => {
     const rm = base(); rm.routines[0] = { ...rm.routines[0], name: 'Push B' }
     const r = merge3(base(), l, rm).state.routines
     expect(r.map(x => x.name)).toEqual(['Push A', 'Push B (conflicto)'])
-    expect(r[1].id).toBe('r1-conflict')
+    expect(r[1].id).toMatch(/^r1-conflict-/)
+  })
+
+  it('a second, different conflict on the same routine gets its own copy', () => {
+    const l = base(); l.routines[0] = { ...l.routines[0], name: 'Push A' }
+    const r1 = base(); r1.routines[0] = { ...r1.routines[0], name: 'Push B' }
+    const first = merge3(base(), l, r1).state
+    const r2 = base(); r2.routines[0] = { ...r2.routines[0], name: 'Push C' }
+    const second = merge3(base(), first, r2).state.routines.map(x => x.name)
+    expect(second).toEqual(expect.arrayContaining(['Push B (conflicto)', 'Push C (conflicto)']))
   })
 })
 
@@ -125,7 +134,35 @@ describe('helpers', () => {
   it('conflict log is bounded and stamped', () => {
     let S = {}
     for (let i = 0; i < 40; i++) S = recordConflicts(S, [{ col: 'workouts', id: 'w' + i }], i)
-    expect(S._conflicts).toHaveLength(30)
+    expect(S._conflicts).toHaveLength(40)                   // 31 at once no longer evicts the first
     expect(S._conflicts.at(-1)).toMatchObject({ id: 'w39', at: 39 })
+    for (let i = 0; i < 400; i++) S = recordConflicts(S, [{ col: 'workouts', id: 'x' + i }], i)
+    expect(S._conflicts).toHaveLength(300)
+  })
+})
+
+describe('order converges between devices', () => {
+  it('two devices that each added a record agree on one order instead of swapping forever', () => {
+    const W = (...ids) => ({ workouts: ids.map(id => ({ id })) })
+    const b0 = W('old')
+    // A pushes [old,a]; B (base [old], local [old,b]) merges with it.
+    const B1 = merge3(b0, W('old', 'b'), W('old', 'a')).state
+    // A (base [old,a], local [old,a]) then merges B's result: it follows the server's order.
+    const A1 = merge3(W('old', 'a'), W('old', 'a'), B1).state
+    expect(A1.workouts.map(w => w.id)).toEqual(B1.workouts.map(w => w.id))
+    // And from there neither side has anything to push.
+    expect(merge3(B1, B1, A1).state).toEqual(B1)
+  })
+})
+
+describe('adoptUnion (no usable base)', () => {
+  it('takes the account and keeps every record only this device has; nothing deleted', () => {
+    const local = { unit: 'lb', customEx: [{ id: 'c1' }], workouts: [{ id: 'l1' }], exWeights: { x: 1 } }
+    const remote = { unit: 'kg', customEx: [{ id: 'c0' }], workouts: [{ id: 'r1' }], exWeights: { y: 2 } }
+    const s = adoptUnion(local, remote)
+    expect(s.unit).toBe('kg')
+    expect(s.customEx.map(x => x.id)).toEqual(['c0', 'c1'])
+    expect(s.workouts.map(x => x.id)).toEqual(['r1', 'l1'])
+    expect(s.exWeights).toEqual({ x: 1, y: 2 })
   })
 })

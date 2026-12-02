@@ -13,8 +13,10 @@ export const COLLECTIONS = { workouts: 'id', routines: 'id', plans: 'id', custom
 // Objects keyed by id.
 export const MAPS = ['exWeights']
 // Device-only fields: never compared, merged or uploaded.
-export const LOCAL_ONLY = ['active', '_ts', '_conflicts']
-const MAX_CONFLICTS = 30
+// _sid identifies this device's copy of the data (see sync-engine.js); it never leaves the device.
+export const LOCAL_ONLY = ['active', '_ts', '_conflicts', '_sid']
+// The conflict log holds the only copy of a losing version: keep plenty before trimming.
+const MAX_CONFLICTS = 300
 
 /** JSON with sorted keys, so equal states always serialise the same way. */
 export function canon(v) {
@@ -54,12 +56,17 @@ const byKey = (arr, key) => {
   return m
 }
 
+const sameSeq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i])
+
 function mergeCollection(name, key, b, l, r, conflicts) {
   const B = byKey(b, key), L = byKey(l, key), R = byKey(r, key)
   const out = []
   const seen = new Set()
-  // Local order first, then whatever only the server has, in its order.
-  const order = [...L.keys(), ...R.keys(), ...B.keys()]
+  // Order: the side that changed it wins. If this device left the order as agreed, follow the
+  // server's; otherwise keep ours and append what only the server has. Always preferring local
+  // made two devices that each added a record swap orders forever, pushing on every sync.
+  const lead = sameSeq([...L.keys()], [...B.keys()]) ? [...R.keys()] : [...L.keys()]
+  const order = [...lead, ...L.keys(), ...R.keys(), ...B.keys()]
   for (const id of order) {
     if (seen.has(id)) continue
     seen.add(id)
@@ -99,12 +106,37 @@ export function merge3(base, local, remote) {
   // user can compare and delete one, instead of it living only in the conflict log.
   for (const c of conflicts) {
     if (c.col !== 'routines' || c.kind !== 'both-edited') continue
-    const copyId = `${c.id}-conflict`
+    // Named after the content, so a later, different conflict on the same routine gets its own copy.
+    const copyId = `${c.id}-conflict-${hash(canon(c.remote))}`
     if (!state.routines.some(x => x.id === copyId)) {
       state.routines.push({ ...c.remote, id: copyId, name: `${c.remote.name || ''} (conflicto)`.trim() })
     }
   }
   return { state, conflicts }
+}
+
+function hash(str) {
+  let h = 5381
+  for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0
+  return h.toString(36)
+}
+
+/**
+ * First sync of this copy of the data with no usable base: take the account as it is and add
+ * every record only this device has. Nothing is deleted on either side; settings follow the
+ * account. (Used when the device has no unsent v1 edits; otherwise merge3(null, ...) lets the
+ * device's versions win.)
+ */
+export function adoptUnion(local, remote) {
+  const l = syncable(local), r = syncable(remote)
+  const out = { ...l, ...r }
+  for (const [k, key] of Object.entries(COLLECTIONS)) {
+    if (!l[k] && !r[k]) continue
+    const ids = new Set((r[k] || []).filter(Boolean).map(x => String(x[key])))
+    out[k] = [...(r[k] || []), ...(l[k] || []).filter(x => x && !ids.has(String(x[key])))]
+  }
+  for (const k of MAPS) if (l[k] || r[k]) out[k] = { ...(l[k] || {}), ...(r[k] || {}) }
+  return out
 }
 
 /** Append conflicts to the device-only log, newest last, bounded. */

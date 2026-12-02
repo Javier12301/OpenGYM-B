@@ -89,12 +89,12 @@ export async function loadBase(userId) {
   }
   try {
     const b = raw ? JSON.parse(raw) : null
-    return b && b.userId === userId && Number.isFinite(b.rev) ? { rev: b.rev, state: b.state } : null
+    return b && b.userId === userId && Number.isFinite(b.rev) ? { rev: b.rev, state: b.state, sid: b.sid } : null
   } catch { return null }
 }
 
-export async function saveBase(userId, { rev, state }) {
-  const raw = JSON.stringify({ userId, rev, state })
+export async function saveBase(userId, { rev, state, sid }) {
+  const raw = JSON.stringify({ userId, rev, state, sid })
   if (!MOBILE) return webSet(WEB.base, raw)
   const db = await getDB()
   await db.run("INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('base', ?)", [raw])

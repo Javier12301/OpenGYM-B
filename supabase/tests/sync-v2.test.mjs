@@ -4,11 +4,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { newUser, rest } from './helpers.mjs'
+import { newUser, rest, SERVICE } from './helpers.mjs'
 import { syntheticState, v1PushBody, invoke } from './sync-fixtures.mjs'
 
-const push = (u, state, baseRev, requestId = randomUUID()) =>
-  rest(u.token, 'rpc/push_state', { method: 'POST', body: { p_state: state, p_base_rev: baseRev, p_request_id: requestId } })
+const push = (u, state, baseRev, requestId = randomUUID(), forUser = u.id) =>
+  rest(u.token, 'rpc/push_state', { method: 'POST', body: { p_state: state, p_base_rev: baseRev, p_request_id: requestId, p_user: forUser } })
 const row = async u => (await rest(u.token, `user_state?user_id=eq.${u.id}&select=state_json,rev,protocol`)).body[0]
 
 test('first v2 push from rev 0 is accepted and marks the account as protocol 2', async () => {
@@ -24,8 +24,9 @@ test('first v2 push from rev 0 is accepted and marks the account as protocol 2',
 
 test('first v2 push also works when the account has no user_state row (production sign-up)', async () => {
   const u = await newUser('v2norow')
-  // Production's handle_new_user does not create the row; emulate that.
-  const del = await rest(u.token, `user_state?user_id=eq.${u.id}`, { method: 'DELETE' })
+  // Production's handle_new_user does not create the row; emulate that (as the service role:
+  // clients may not delete user_state).
+  const del = await rest(SERVICE, `user_state?user_id=eq.${u.id}`, { method: 'DELETE' })
   assert.ok(del.status < 300, JSON.stringify(del.body))
   assert.equal(await row(u), undefined)
   const r = await push(u, syntheticState(), 0)
@@ -80,7 +81,7 @@ test('a user cannot push into, or read, another user\'s state', async () => {
 })
 
 test('anonymous callers cannot use push_state', async () => {
-  const r = await rest(null, 'rpc/push_state', { method: 'POST', body: { p_state: {}, p_base_rev: 0, p_request_id: randomUUID() } })
+  const r = await rest(null, 'rpc/push_state', { method: 'POST', body: { p_state: {}, p_base_rev: 0, p_request_id: randomUUID(), p_user: randomUUID() } })
   assert.ok(r.status === 401 || r.status === 403 || r.status === 404, `${r.status} ${JSON.stringify(r.body)}`)
 })
 
@@ -127,5 +128,67 @@ test('direct table writes cannot bypass the revision on a v2 account', async () 
   assert.ok(r.status >= 400, `${r.status}`)
   const back = await rest(u.token, `user_state?user_id=eq.${u.id}`, { method: 'PATCH', body: { rev: 0 } })
   assert.ok(back.status >= 400, `rev rewound: ${back.status}`)
+  assert.equal((await row(u)).rev, 1)
+})
+
+// ── Hardening from the Codex review ───────────────────────────────────────────
+
+test('a direct PATCH that jumps rev forward with stale state cannot skip the compare-and-set', async () => {
+  const u = await newUser('v2jump')
+  await push(u, syntheticState(), 0)
+  const r = await rest(u.token, `user_state?user_id=eq.${u.id}`, { method: 'PATCH', body: { state_json: { lang: 'stale' }, rev: 99 } })
+  assert.ok(r.status >= 400, `${r.status}`)
+  const st = await row(u)
+  assert.equal(st.rev, 1); assert.notEqual(st.state_json.lang, 'stale')
+})
+
+test('a direct PATCH cannot flip protocol either way', async () => {
+  const u = await newUser('v2proto')
+  await push(u, syntheticState(), 0)
+  const r = await rest(u.token, `user_state?user_id=eq.${u.id}`, { method: 'PATCH', body: { protocol: 3 } })
+  assert.ok(r.status >= 400, `${r.status}`)
+  assert.equal((await row(u)).protocol, 2)
+})
+
+test('a client cannot delete its user_state row (it would reset the account to protocol 1)', async () => {
+  const u = await newUser('v2del')
+  await push(u, syntheticState(), 0)
+  await rest(u.token, `user_state?user_id=eq.${u.id}`, { method: 'DELETE' })
+  const st = await row(u)
+  assert.ok(st, 'row still there'); assert.equal(st.protocol, 2); assert.equal(st.rev, 1)
+})
+
+test('a client-created row is protocol 1 whatever it claims', async () => {
+  const u = await newUser('v2ins')
+  await rest(SERVICE, `user_state?user_id=eq.${u.id}`, { method: 'DELETE' })
+  await rest(u.token, 'user_state', { method: 'POST', body: { user_id: u.id, state_json: { lang: 'es' }, rev: 50, protocol: 2 } })
+  const st = await row(u)
+  assert.equal(st.protocol, 1); assert.equal(st.rev, 1)
+})
+
+test('the request ledger is closed to clients: no forged "already applied"', async () => {
+  const u = await newUser('v2ledger')
+  const id = randomUUID()
+  const forged = await rest(u.token, 'sync_requests', { method: 'POST', body: { user_id: u.id, request_id: id, result_rev: 5 } })
+  assert.ok(forged.status >= 400, `${forged.status}`)
+  const read = await rest(u.token, 'sync_requests?select=*')
+  assert.ok(read.status >= 400 || read.body.length === 0, JSON.stringify(read.body))
+  const r = await push(u, syntheticState(), 0, id)
+  assert.deepEqual(r.body, { status: 'ok', rev: 1 })            // really applied, not "replayed"
+})
+
+test('a push for another account than the session is refused without writing', async () => {
+  const a = await newUser('v2whoA'); const b = await newUser('v2whoB')
+  const r = await push(b, syntheticState(), 0, randomUUID(), a.id)   // B's session, A's data
+  assert.deepEqual(r.body, { status: 'wrong_user' })
+  const st = await row(b)
+  assert.ok(!st || st.rev === 0)
+})
+
+test('parallel retries of one request id: applied once, both answered ok', async () => {
+  const u = await newUser('v2par')
+  const id = randomUUID()
+  const [x, y] = await Promise.all([push(u, syntheticState(), 0, id), push(u, syntheticState(), 0, id)])
+  assert.equal(x.body.status, 'ok'); assert.equal(y.body.status, 'ok')
   assert.equal((await row(u)).rev, 1)
 })

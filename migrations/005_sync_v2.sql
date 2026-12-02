@@ -8,7 +8,12 @@
 --                        rev they last saw and lose (conflict) if anything else wrote meanwhile.
 --   user_state.protocol  1 until a v2 client writes, then 2 for good.
 --   push_state()         the only way a v2 client writes: one UPDATE ... WHERE rev = base.
+--                        Also the only writer of rev/protocol: a direct PATCH or INSERT that
+--                        sets them is refused, so nobody can skip the compare-and-set.
 --   sync_requests        request ids already applied, so a retried push is not applied twice.
+--                        Written only by push_state; clients have no access to it.
+--   DELETE on user_state is not granted to clients (it would reset rev/protocol); account
+--   deletion still cascades from auth.users.
 --
 -- The legacy rules live in a trigger, not in the Edge Function, so they hold for every writer
 -- (including Edge Function versions already deployed):
@@ -31,9 +36,11 @@ CREATE TABLE IF NOT EXISTS sync_requests (
   PRIMARY KEY (user_id, request_id)
 );
 ALTER TABLE sync_requests ENABLE ROW LEVEL SECURITY;
+-- No policy and no grants: a client that could write here could mark a push as already applied.
 DROP POLICY IF EXISTS "sync_requests: own" ON sync_requests;
-CREATE POLICY "sync_requests: own" ON sync_requests FOR ALL
-  USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+REVOKE ALL ON sync_requests FROM PUBLIC, anon, authenticated;
+
+REVOKE DELETE ON user_state FROM PUBLIC, anon, authenticated;
 
 -- ── Legacy writers ────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION user_state_versioning()
@@ -41,15 +48,24 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 SET search_path = public
 AS $$
+DECLARE
+  -- Set (transaction-local) by push_state only; PostgREST gives clients no way to set it.
+  via_push BOOLEAN := COALESCE(current_setting('opengym.push_state', true), '') = 'on';
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    -- A legacy upsert creating the row with real content counts as revision 1.
-    IF NEW.rev = 0 AND NEW.state_json IS DISTINCT FROM '{}'::jsonb THEN NEW.rev := 1; END IF;
+    IF NOT via_push THEN
+      -- A legacy upsert creating the row: protocol 1, and real content counts as revision 1.
+      NEW.protocol := 1;
+      NEW.rev := CASE WHEN NEW.state_json IS DISTINCT FROM '{}'::jsonb THEN 1 ELSE 0 END;
+    END IF;
     RETURN NEW;
   END IF;
 
   IF NEW.protocol < OLD.protocol OR NEW.rev < OLD.rev THEN
     RAISE EXCEPTION 'sync revision cannot go backwards' USING ERRCODE = 'OG409';
+  END IF;
+  IF NOT via_push AND (NEW.rev <> OLD.rev OR NEW.protocol <> OLD.protocol) THEN
+    RAISE EXCEPTION 'rev and protocol are set by push_state only' USING ERRCODE = 'OG409';
   END IF;
 
   IF NEW.rev = OLD.rev AND NEW.state_json IS DISTINCT FROM OLD.state_json THEN
@@ -70,13 +86,16 @@ CREATE TRIGGER trg_user_state_versioning
 REVOKE EXECUTE ON FUNCTION user_state_versioning() FROM PUBLIC, anon, authenticated;
 
 -- ── v2 write path ─────────────────────────────────────────────
--- Returns {status:'ok', rev} or {status:'conflict', rev, state}. SECURITY INVOKER: runs as the
--- caller, so the user_state RLS policy still decides which row it can touch.
-CREATE OR REPLACE FUNCTION push_state(p_state JSONB, p_base_rev BIGINT, p_request_id UUID)
+-- Returns {status:'ok', rev}, {status:'conflict', rev, state} or {status:'wrong_user'}.
+-- SECURITY DEFINER so it can write sync_requests (closed to clients) and rev/protocol; every
+-- statement is pinned to auth.uid(), the caller's own row. p_user is the account the client
+-- believes it is syncing: if the session now belongs to someone else, nothing is written.
+DROP FUNCTION IF EXISTS push_state(JSONB, BIGINT, UUID);
+CREATE OR REPLACE FUNCTION push_state(p_state JSONB, p_base_rev BIGINT, p_request_id UUID, p_user UUID)
 RETURNS JSONB
 LANGUAGE plpgsql
-SECURITY INVOKER
-SET search_path = public
+SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   uid   UUID := auth.uid();
@@ -86,9 +105,13 @@ BEGIN
   IF uid IS NULL THEN
     RAISE EXCEPTION 'not authenticated' USING ERRCODE = '42501';
   END IF;
+  IF p_user IS DISTINCT FROM uid THEN
+    RETURN jsonb_build_object('status', 'wrong_user');
+  END IF;
   IF p_state IS NULL OR jsonb_typeof(p_state) <> 'object' THEN
     RAISE EXCEPTION 'state must be a JSON object' USING ERRCODE = '22023';
   END IF;
+  PERFORM set_config('opengym.push_state', 'on', true);
 
   SELECT result_rev INTO v_rev FROM sync_requests WHERE user_id = uid AND request_id = p_request_id;
   IF FOUND THEN
@@ -126,5 +149,5 @@ BEGIN
 END;
 $$;
 
-REVOKE EXECUTE ON FUNCTION push_state(JSONB, BIGINT, UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION push_state(JSONB, BIGINT, UUID) TO authenticated;
+REVOKE EXECUTE ON FUNCTION push_state(JSONB, BIGINT, UUID, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION push_state(JSONB, BIGINT, UUID, UUID) TO authenticated;

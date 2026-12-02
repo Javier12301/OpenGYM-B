@@ -6,7 +6,7 @@ import { DEMO, DEMO_SEEDED } from '../lib/demo.js'
 import { MOBILE, nativeLoad, nativeSave, syncReminder, saveSignOutBackup } from '../lib/mobile.js'
 import { supabase, supabaseConfigured, getSession, supabaseSignOut } from '../lib/supabase.js'
 import { syncWithSupabase } from '../lib/sync.js'
-import { setDirty, resetDB } from '../lib/db.js'
+import { setDirty, resetDB, saveBase } from '../lib/db.js'
 import { rebaseEdits } from '../lib/sync-engine.js'
 import { recordConflicts, hasUnsynced } from '../lib/sync-merge.js'
 import { useUI } from './useUI.js'
@@ -22,6 +22,7 @@ export const DEF = {
   reminder: { on: false, time: '08:00', tz: null }, effort: null
 }
 const clone = o => JSON.parse(JSON.stringify(o))
+const newSid = () => (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2))
 
 function loadState() {
   try {
@@ -49,6 +50,9 @@ export const useStore = create((set, get) => {
   }
 
   const persist = (S, push = true) => {
+    // Id of this copy of the data: a new one whenever the state is replaced wholesale (see
+    // lib/sync-engine.js). Kept by update(), which clones the current state.
+    if (!S._sid) S._sid = newSid()
     migratePlans(S)
     syncLegacyWeek(S)
     S._ts = Date.now()
@@ -89,7 +93,20 @@ export const useStore = create((set, get) => {
   // One sync cycle, on every platform, and the result is always applied here: the mobile path
   // used to drop it (audit loss path 1). Edits made while the cycle ran are re-applied on top
   // and stay unsynced, so the next cycle sends them (loss path 2).
-  const runSync = async () => {
+  // Cycles run one at a time. A call while one runs waits for it and then runs a fresh cycle
+  // with the newest state (calls in between share that one): handing the running cycle's result
+  // to a caller holding a newer snapshot used to drop that caller's edits.
+  let running = null, waiting = null
+  const runSync = () => {
+    if (!running) {
+      running = syncCycle().finally(() => { running = null })
+      return running
+    }
+    if (!waiting) waiting = running.catch(() => {}).then(() => { waiting = null; return runSync() })
+    return waiting
+  }
+
+  const syncCycle = async () => {
     const u = get().user
     if (!u) return null
     const snapshot = get().S
@@ -106,10 +123,16 @@ export const useStore = create((set, get) => {
     if (get().user?.id !== u.id) return res
     const current = get().S
     const { state, conflicts } = rebaseEdits(snapshot, current, res.state)
-    let next = Object.assign(clone(DEF), state, { active: current.active })
+    let next = Object.assign(clone(DEF), state, { active: current.active, _sid: current._sid })
     if (current._conflicts) next._conflicts = current._conflicts
     next = recordConflicts(next, [...res.conflicts, ...conflicts])
     persist(next, false)
+    // The base goes to disk only after the state it describes: saved first, a crash in between
+    // would leave records the server sent missing here, and the next cycle would read them as
+    // deleted on this device and delete them everywhere.
+    if (MOBILE) { clearTimeout(saveTm); saveTm = null; await nativeSave(get().S) }
+    if (get().user?.id !== u.id) return res
+    await saveBase(u.id, res.base)
     const pending = hasUnsynced(get().S, res.base.state)
     await setDirty(pending).catch(() => {})
     set({ syncIssue: null })
@@ -139,7 +162,9 @@ export const useStore = create((set, get) => {
       mut(S)
       persist(S, push)
     },
-    replaceState(S, push = false) { persist(clone(S), push) },
+    // Replaces the data wholesale (import, reset): a new copy, so sync merges it into the
+    // account instead of reading what it lacks as deletions.
+    replaceState(S, push = false) { const c = clone(S); delete c._sid; persist(c, push) },
 
     isGuest: () => localStorage.getItem('gym_guest') === '1',
     setGuest(v) { if (v) localStorage.setItem('gym_guest', '1'); else localStorage.removeItem('gym_guest'); set({}) },

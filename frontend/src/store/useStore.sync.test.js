@@ -13,7 +13,7 @@ const calls = []
 vi.mock('../lib/mobile.js', () => ({
   MOBILE: true,
   nativeLoad: vi.fn(async () => null),
-  nativeSave: vi.fn(),
+  nativeSave: vi.fn(async () => { calls.push(['nativeSave']) }),
   syncReminder: vi.fn(),
   saveSignOutBackup: vi.fn(async S => { calls.push(['backup', S.workouts.length]); return true }),
 }))
@@ -22,7 +22,7 @@ vi.mock('../lib/supabase.js', () => ({
   supabaseSignOut: vi.fn(async () => { calls.push(['signout']) }),
 }))
 vi.mock('../lib/sync.js', () => ({ syncWithSupabase: vi.fn() }))
-vi.mock('../lib/db.js', () => ({ setDirty: vi.fn(async () => {}), resetDB: vi.fn(async () => { calls.push(['resetDB']) }) }))
+vi.mock('../lib/db.js', () => ({ setDirty: vi.fn(async () => {}), saveBase: vi.fn(async (_u, b) => { calls.push(['saveBase', b.rev]) }), resetDB: vi.fn(async () => { calls.push(['resetDB']) }) }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn() }))
 vi.mock('./useUI.js', () => ({ useUI: { getState: () => ({ toast: m => calls.push(['toast', m]) }) } }))
 
@@ -78,6 +78,42 @@ describe('applying sync results', () => {
     resolve({ ok: true, state: { workouts: W('a', 'late') }, base: { rev: 1, state: {} }, conflicts: [] })
     await p
     expect(useStore.getState().S.workouts).toEqual([])
+  })
+})
+
+describe('cycles and the base (Codex review)', () => {
+  it('a sync requested while one runs waits and runs again with the newest state', async () => {
+    const seen = []
+    let release
+    sync.syncWithSupabase.mockImplementation(S => {
+      seen.push(S.workouts.map(w => w.id))
+      if (seen.length === 1) return new Promise(r => { release = () => r({ ok: true, state: { workouts: W('a') }, base: { rev: 1, state: { workouts: W('a') } }, conflicts: [] }) })
+      return Promise.resolve({ ok: true, state: S, base: { rev: 2, state: S }, conflicts: [] })
+    })
+    const first = useStore.getState().pushState()
+    useStore.getState().update(S => { S.workouts.push(...W('during')) }, false)
+    const second = useStore.getState().pushState()
+    await new Promise(r => setTimeout(r, 0))
+    expect(seen).toHaveLength(1)                              // not started while the first runs
+    release(); await first; await second
+    expect(seen).toEqual([['a'], ['a', 'during']])
+    expect(useStore.getState().S.workouts.map(w => w.id)).toEqual(['a', 'during'])
+  })
+
+  it('the base is saved only after the state it describes is on disk', async () => {
+    sync.syncWithSupabase.mockResolvedValue({ ok: true, state: { workouts: W('a', 'b') }, base: { rev: 7, state: { workouts: W('a', 'b') } }, conflicts: [] })
+    await useStore.getState().pushState()
+    const order = calls.map(c => c[0]).filter(k => k === 'nativeSave' || k === 'saveBase')
+    expect(order).toEqual(['nativeSave', 'saveBase'])
+  })
+
+  it('importing or resetting starts a new copy of the data (new _sid); editing keeps it', () => {
+    const sid = useStore.getState().S._sid
+    expect(sid).toBeTruthy()
+    useStore.getState().update(S => { S.unit = 'lb' }, false)
+    expect(useStore.getState().S._sid).toBe(sid)
+    useStore.getState().replaceState({ ...useStore.getState().S })
+    expect(useStore.getState().S._sid).not.toBe(sid)
   })
 })
 

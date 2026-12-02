@@ -8,7 +8,7 @@ vi.mock('./supabase.js', () => ({
   supabaseConfigured: true,
   checkSupabaseHealth: vi.fn(),
 }))
-vi.mock('./db.js', () => ({ loadBase: vi.fn(), saveBase: vi.fn(), isDirty: vi.fn() }))
+vi.mock('./db.js', () => ({ loadBase: vi.fn(), isDirty: vi.fn() }))
 
 let sb, db, sync
 const pullResult = (data, error = null) => {
@@ -22,7 +22,7 @@ beforeEach(async () => {
   vi.clearAllMocks(); vi.resetModules()
   sb = await import('./supabase.js'); db = await import('./db.js'); sync = await import('./sync.js')
   sb.checkSupabaseHealth.mockResolvedValue('ok')
-  db.loadBase.mockResolvedValue(null); db.saveBase.mockResolvedValue(); db.isDirty.mockResolvedValue(false)
+  db.loadBase.mockResolvedValue(null); db.isDirty.mockResolvedValue(false)
 })
 
 describe('syncWithSupabase (v2 wiring)', () => {
@@ -38,7 +38,7 @@ describe('syncWithSupabase (v2 wiring)', () => {
     expect(await sync.syncWithSupabase(S('a'), 'u1')).toEqual({ authExpired: true })
   })
 
-  it('pushes through push_state with the rev it read, and stores the agreed base', async () => {
+  it('pushes through push_state with the rev it read, for this account, and returns the agreed base', async () => {
     session('u1'); pullResult({ state_json: {}, rev: 0 })
     sb.supabase.rpc.mockResolvedValue({ data: { status: 'ok', rev: 1 }, error: null })
     const r = await sync.syncWithSupabase({ ...S('a'), active: { x: 1 }, _ts: 5 }, 'u1')
@@ -49,7 +49,8 @@ describe('syncWithSupabase (v2 wiring)', () => {
     expect(args.p_state.active).toBeUndefined()
     expect(args.p_state._ts).toBeUndefined()
     expect(args.p_request_id).toMatch(/^[0-9a-f-]{36}$/)
-    expect(db.saveBase).toHaveBeenCalledWith('u1', { rev: 1, state: args.p_state })
+    expect(args.p_user).toBe('u1')
+    expect(r.base).toMatchObject({ rev: 1, state: args.p_state })
   })
 
   it('a 401 from the database is an expired session, not a generic error', async () => {
@@ -58,12 +59,10 @@ describe('syncWithSupabase (v2 wiring)', () => {
     expect(sb.supabase.rpc).not.toHaveBeenCalled()
   })
 
-  it('concurrent calls share one cycle', async () => {
-    session('u1'); pullResult({ state_json: S('a'), rev: 3 })
-    db.loadBase.mockResolvedValue({ rev: 3, state: S('a') })
-    const [a, b] = await Promise.all([sync.syncWithSupabase(S('a'), 'u1'), sync.syncWithSupabase(S('a'), 'u1')])
-    expect(a).toBe(b)
-    expect(sb.supabase.from).toHaveBeenCalledTimes(1)
+  it('a push refused because the session belongs to another account stops as authExpired', async () => {
+    session('u1'); pullResult({ state_json: {}, rev: 0 })
+    sb.supabase.rpc.mockResolvedValue({ data: { status: 'wrong_user' }, error: null })
+    expect(await sync.syncWithSupabase(S('a'), 'u1')).toEqual({ authExpired: true })
   })
 })
 
