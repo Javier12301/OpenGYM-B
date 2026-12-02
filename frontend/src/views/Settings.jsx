@@ -19,6 +19,7 @@ export default function Settings() {
   const nav = useNavigate()
   const S = useStore(s => s.S)
   const user = useStore(s => s.user)
+  const syncIssue = useStore(s => s.syncIssue)
   const { update, replaceState, setUser, pullState, pushState, signOut, signOutAll, resetDemo } = useStore()
   const toast = useUI(s => s.toast)
   const fileRef = useRef(null)
@@ -80,8 +81,19 @@ export default function Settings() {
     {/* ---------- account ---------- */}
     <Section title={t('Account')}>
       {user ? <>
-        <Row icon="personCircle" iconTint="var(--acc)" title={user.name || user.email} subtitle={supabaseConfigured ? t('Cloud sync active (Supabase)') : t('Signed in')} />
-        <Row icon="cloud" iconTint="var(--blue)" title={t('Sync now')} accessory="chevron" onClick={async () => { await pullState(); toast(t('Synced with cloud')) }} />
+        <Row icon="personCircle" iconTint="var(--acc)" title={user.name || user.email}
+          subtitle={!supabaseConfigured ? t('Signed in') : syncIssue === 'auth' ? t('Session expired — not syncing') : t('Cloud sync active (Supabase)')} />
+        {/* The app kept the account but lost the cloud session: sign in again, without signing
+            out (signing out would clear this device's data). */}
+        {supabaseConfigured && syncIssue === 'auth' && <Row icon="key" iconTint="var(--orange)" title={t('Sign in again')}
+          subtitle={t('Your data stays on this device and syncs once you are back in.')} accessory="chevron" onClick={handleGoogleLogin} />}
+        <Row icon="cloud" iconTint="var(--blue)" title={t('Sync now')} accessory="chevron" onClick={async () => {
+          const res = await pullState()
+          if (res?.ok) toast(t('Synced with cloud'))
+          else if (res?.authExpired) toast(t('Session expired — sign in again to sync. Your data stays on this device.'))
+          else if (res?.offline) toast(t('No connection — will sync later'))
+          else toast(t('Could not sync — will retry later'))
+        }} />
         {user.admin && <Row icon="wrench" iconTint="var(--indigo)" title={t('Admin dashboard')} accessory="chevron" onClick={() => nav('/admin')} />}
         <Row icon="signOut" iconTint="var(--red)" title={t('Sign out')} danger onClick={() => signOutFlow({ exportBackup: doExport, done: () => nav('/home') })} />
       </> : supabaseConfigured ? <>
