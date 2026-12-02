@@ -51,6 +51,24 @@ function Shell() {
   useEffect(() => { setLang(S.lang || 'en') }, [S.lang])
   useEffect(() => { document.documentElement.lang = S.lang || 'en' }, [langV, S.lang])
   useEffect(() => { window.scrollTo(0, 0) }, [loc.pathname])
+  // Keyboard up? The WebView may shrink the layout viewport (adjustResize) or only the visual
+  // one; either way a text field has focus and the visible height dropped well below the
+  // tallest seen. body.kbd hides the bottom bars so they never sit on the field being typed in.
+  useEffect(() => {
+    const vv = window.visualViewport
+    let tallest = Math.max(window.innerHeight, vv ? vv.height : 0)
+    const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit)$/.test(a.type))) }
+    const apply = () => {
+      const h = vv ? vv.height : window.innerHeight
+      if (!typing()) tallest = Math.max(tallest, h, window.innerHeight)
+      document.body.classList.toggle('kbd', typing() && h < tallest - 120)
+    }
+    vv?.addEventListener('resize', apply)
+    window.addEventListener('resize', apply)
+    document.addEventListener('focusin', apply)
+    document.addEventListener('focusout', () => setTimeout(apply, 50))
+    return () => { vv?.removeEventListener('resize', apply); window.removeEventListener('resize', apply); document.removeEventListener('focusin', apply) }
+  }, [])
   // An import under review belongs to whoever opened it: signing out or switching account drops
   // it, so it cannot be confirmed into someone else's state.
   useEffect(() => { useUI.getState().setDraft(null) }, [user?.id])

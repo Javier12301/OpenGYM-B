@@ -193,3 +193,27 @@ describe('MOBILE — onRestTimerEvent({ onChanged, onSkipped })', () => {
     expect(removeSkipped).toHaveBeenCalled()
   })
 })
+
+// Fase 2.7: the permission dialog belongs to the start of a workout, never to a rest mid-set.
+describe('MOBILE — notification permission', () => {
+  it('a rest never asks; without permission it simply shows no notification', async () => {
+    const { showRestTimer } = await load(true)
+    const { LocalNotifications } = await import('@capacitor/local-notifications')
+    LocalNotifications.checkPermissions.mockResolvedValueOnce({ display: 'prompt' })
+    await showRestTimer(Date.now() + 60000, 'Rest', '', true)
+    await settle()
+    expect(LocalNotifications.requestPermissions).not.toHaveBeenCalled()
+    expect(RestTimerMock.start).not.toHaveBeenCalled()
+  })
+
+  it('askNotificationPermission prompts only while the answer is still open', async () => {
+    const { askNotificationPermission } = await load(true)
+    const { LocalNotifications } = await import('@capacitor/local-notifications')
+    LocalNotifications.checkPermissions.mockResolvedValueOnce({ display: 'prompt' })
+    await askNotificationPermission()
+    expect(LocalNotifications.requestPermissions).toHaveBeenCalledTimes(1)
+    LocalNotifications.checkPermissions.mockResolvedValueOnce({ display: 'denied' })
+    await askNotificationPermission()
+    expect(LocalNotifications.requestPermissions).toHaveBeenCalledTimes(1)
+  })
+})

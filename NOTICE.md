@@ -63,3 +63,9 @@ This fork keeps a copy of the media under `media/` (the APK loads it from the js
 Upstream openGym notes that the dataset's media was never openly licensed; whether this private,
 non-commercial fork keeps that copy is an open decision recorded in
 `docs/OPENGYM_B_IMPLEMENTATION.md`. Review the media terms before redistributing it.
+
+## Spanish exercise names
+
+`frontend/src/exnames/es.js` is a subset (this fork's 1,324 catalogue ids) of openGym upstream
+v1.4.5 `frontend/src/exercise-names/es.js`, AGPL-3.0 like the rest of the app. Regenerate with
+`node frontend/scripts/gen-exnames.mjs <upstream es.js>` from `frontend/`.

@@ -34,21 +34,18 @@ export default function RestTimer() {
       <Button size="sm" variant="primary" icon="check" onClick={finishWorkEarly}>{t('Done')}</Button>
     </div>
   )
-  // Three controls plus the clock don't fit one line on a phone — at 360px the bar is left
-  // with about 30px and stops saying anything. So the rest variant stacks: clock and bar
-  // read at a glance, controls get their own row. −15 and +15 sit together in number-line
-  // order; Skip is pushed to the far edge, away from the button you tap to buy more time.
+  // One row, in number-line order: −15 · clock · +15, then Skip at the far edge, away from the
+  // buttons you tap to change the time. The progress bar sits under the clock, so the row
+  // stays short enough not to cover the set you are about to do.
   return (
     <div id="timer" className="rest">
-      <div className="head">
+      <button className="tadj" aria-label={t('15 s less')} onClick={() => addRest(-15)}>−15</button>
+      <div className="mid">
         <div className="t">{fmtSec(timer.left)}</div>
         <div className="bar"><i style={{ width: pct + '%' }} /></div>
       </div>
-      <div className="acts">
-        <Button size="sm" icon="minus" onClick={() => addRest(-15)}>15s</Button>
-        <Button size="sm" icon="plus" onClick={() => addRest(15)}>15s</Button>
-        <Button size="sm" variant="primary" className="skip" onClick={stopRest}>{t('Skip')}</Button>
-      </div>
+      <button className="tadj" aria-label={t('15 s more')} onClick={() => addRest(15)}>+15</button>
+      <Button size="sm" variant="primary" className="skip" onClick={stopRest}>{t('Skip')}</Button>
     </div>
   )
 }

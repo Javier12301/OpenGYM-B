@@ -95,7 +95,7 @@ const effortTail = s => {
 const classTail = s => {
   const r = setResultOf(s)
   if (r !== 'completed') return ` [${r}]`
-  return setTypeOf(s) === 'warmup' ? ' [warmup]' : ''
+  return setTypeOf(s) === 'warmup' ? ' (' + t('warm-up') + ')' : ''
 }
 
 // One-line summary of a logged set. `cfg` carries the mode when the caller has it (a routine

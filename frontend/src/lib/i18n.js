@@ -16,10 +16,12 @@ const DATE_LOCALES = { en: 'en-GB', es: 'es-ES' }
 
 const localePacks = import.meta.glob('../locales/*.js')
 const instrPacks = import.meta.glob('../instr/*.js')
+const namePacks = import.meta.glob('../exnames/*.js')
 
 let lang = 'en'
 let dict = {}
 let instr = null            // { exId: [steps] } for the current language, null = English
+let names = null            // { exId: name } for the current language, null = English
 let version = 0
 const subs = new Set()
 const notify = () => { version++; subs.forEach(f => f()) }
@@ -35,6 +37,13 @@ export function t(s, ...args) {
 }
 // Instructions for an exercise in the current language (English steps as fallback).
 export const instrFor = ex => (instr && instr[ex.id]) || ex.st || []
+/** An exercise's name for display, in the current language. Catalogue exercises only: a custom
+ *  exercise keeps the name its owner typed. `ex.n` stays the English canonical name that the
+ *  importers, exports and search keys are built on. */
+export const exName = ex => {
+  const n = (ex && !ex.custom && names && names[ex.id]) || (ex && ex.n) || ''
+  return ex && ex.custom ? n : n.charAt(0).toUpperCase() + n.slice(1)
+}
 
 export async function setLang(l) {
   if (!LANGS[l]) l = 'en'
@@ -43,7 +52,8 @@ export async function setLang(l) {
   try {
     dict = l === 'en' ? {} : (await localePacks['../locales/' + l + '.js']()).default
     instr = l === 'en' || !INSTR_LANGS.includes(l) ? null : (await instrPacks['../instr/' + l + '.js']()).default
-  } catch (e) { dict = {}; instr = null }
+    names = namePacks['../exnames/' + l + '.js'] ? (await namePacks['../exnames/' + l + '.js']()).default : null
+  } catch (e) { dict = {}; instr = null; names = null }
   notify()
 }
 

@@ -105,7 +105,12 @@ export default function Modals() {
       // What the keyboard covers: the gap between the bottom of the visual viewport and the
       // bottom of the layout viewport. 0 whenever no keyboard is up.
       const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
-      if (root) root.style.setProperty('--kb', kb + 'px')
+      if (!root) return
+      root.style.setProperty('--kb', kb + 'px')
+      root.classList.toggle('kb', kb > 0)
+      // The sheet got shorter: keep the field being typed into on screen.
+      const f = document.activeElement
+      if (kb > 0 && f && f.closest && f.closest('.sheet') && f.scrollIntoView) f.scrollIntoView({ block: 'nearest' })
     }
     apply()
     vv.addEventListener('resize', apply)
@@ -113,7 +118,7 @@ export default function Modals() {
     return () => {
       vv.removeEventListener('resize', apply)
       vv.removeEventListener('scroll', apply)
-      if (root) root.style.removeProperty('--kb')
+      if (root) { root.style.removeProperty('--kb'); root.classList.remove('kb') }
     }
   }, [sheets.length > 0])
 

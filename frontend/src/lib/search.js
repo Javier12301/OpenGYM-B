@@ -13,6 +13,7 @@
 // expansions (bb -> barbell, machine -> lever) and the stopword list for free — "press banca"
 // and "polea triceps" find the English records without translating the ~1300-name dataset.
 import { wordsOf } from './import-csv.js'
+import { exName, getLang } from './i18n.js'
 
 // wordsOf runs a few dozen regexes; over the whole catalogue on every keystroke that is worth
 // caching. Keyed on the record itself, so a custom exercise edited into a new object simply
@@ -20,12 +21,16 @@ import { wordsOf } from './import-csv.js'
 const HAY = new WeakMap()
 
 function haystack(ex) {
+  // Both names are searchable: the English one and the one on screen. The cache entry is per
+  // language, so switching language does not keep serving the old name.
+  const lang = getLang()
   let h = HAY.get(ex)
-  if (h === undefined) {
-    h = wordsOf([ex.n, ex.bp, ex.tg, ex.eq, ex.desc].filter(Boolean).join(' ')).join(' ')
+  if (h === undefined || h.lang !== lang) {
+    const shown = exName(ex)
+    h = { lang, s: wordsOf([ex.n, shown !== ex.n ? shown : '', ex.bp, ex.tg, ex.eq, ex.desc].filter(Boolean).join(' ')).join(' ') }
     HAY.set(ex, h)
   }
-  return h
+  return h.s
 }
 
 /**

@@ -142,7 +142,10 @@ button,.chip,.tile,.item,.wday,.cal-d,.swatch,.hm-c,.lrow,.seg button,.stp butto
 .muted{color:var(--label-2)} .dim{color:var(--label-3)}
 .small{font-size:13px;line-height:1.38}
 .accent{color:var(--acc)}
-.capitalize{text-transform:capitalize}
+/* Sentence case: exercise names and dataset terms arrive lowercase, and title case reads wrong
+   in Spanish ('Remo Sentado En Máquina'). exName() also uppercases the first letter for inline
+   spots where ::first-letter does not apply. */
+.capitalize::first-letter{text-transform:uppercase}
 /* Sentence case, not title case. Intl gives month headers as "agosto de 2026", and
    `capitalize` would raise every word ("Agosto De 2026") — wrong in every language that
    writes them with a preposition. */
@@ -176,6 +179,7 @@ body.resting #app{padding-bottom:calc(250px + var(--sab))}
   display:flex;align-items:center;justify-content:center;font-size:18px;
   transition:background var(--fast),transform var(--fast);
 }
+.iconbtn.primary{background:var(--acc);color:var(--on-acc)}   /* finish, once every set is done */
 .iconbtn:active{background:var(--surface-2);transform:scale(.92)}
 .iconbtn.on-ss{background:var(--acc-soft);color:var(--acc)}
 
@@ -350,9 +354,16 @@ h4.sec{
 .tag{
   display:inline-flex;align-items:center;gap:3px;background:var(--surface-2);
   color:var(--label-2);border-radius:6px;padding:3px 7px;font-size:12px;
-  font-weight:500;text-transform:capitalize;
+  font-weight:500;min-width:0;max-width:100%;
 }
+.tag > .tag-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag > .icn{flex:none}
+/* Plan week rows: the weekday keeps its width, the routine chip takes the rest and truncates. */
+.wkday{flex:none;width:6.2em}
+.wkroutine{min-width:0;display:flex;justify-content:flex-end}
 .tag.acc{background:var(--acc-soft);color:var(--acc)}
+/* A text action inside a section heading row. */
+.link{background:none;border:0;color:var(--acc);font:inherit;font-size:15px;font-weight:600;padding:6px 2px}
 
 /* ---------------------------------------------------------------- chips -- */
 .chips{
@@ -519,19 +530,18 @@ h4.sec{
 .setmiss{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;
   padding:8px 12px;border-radius:var(--r-sm, 10px);background:var(--surface-2);color:var(--orange);font-size:14px}
 .setmiss button{background:none;border:0;color:var(--acc);font:inherit;font-weight:600;padding:4px 0;flex:none}
-.wprog{height:4px;background:var(--surface-2);border-radius:99px;overflow:hidden;margin-bottom:16px}
-.wprog i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width var(--med) var(--ease)}
 .exmedia{position:relative;border-radius:var(--r-lg);overflow:hidden;background:#fff;margin-bottom:12px}
 .exmedia img{width:100%;height:320px;object-fit:contain;display:block}
 .exmedia .gifhint,.exmedia .giftoggle{
-  position:absolute;bottom:9px;display:inline-flex;align-items:center;gap:4px;
-  background:rgba(0,0,0,.45);color:#fff;border-radius:99px;padding:5px 11px;
+  position:absolute;bottom:9px;display:inline-flex;align-items:center;justify-content:center;
+  width:32px;height:32px;border:0;
+  background:rgba(0,0,0,.45);color:#fff;border-radius:99px;padding:0;
   font-size:12px;font-weight:500;
   backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
 }
 .exmedia .gifhint{right:9px}
 .exmedia .giftoggle{left:9px}
-.exmedia .gifhint .icn,.exmedia .giftoggle .icn{font-size:13px}
+.exmedia .gifhint .icn,.exmedia .giftoggle .icn{font-size:15px}
 /* superset: both exercises are on screen together, so the animations have to give way —
    at 180px you had to scroll a full screen between two exercises done back-to-back */
 .exmedia.compact img{height:120px}
@@ -539,7 +549,7 @@ h4.sec{
 
 .sethead{
   display:flex;align-items:center;gap:8px;padding:0 0 6px;
-  font-size:11px;color:var(--label-3);font-weight:500;text-transform:uppercase;letter-spacing:.045em;
+  font-size:11px;color:var(--label-2);font-weight:600;text-transform:uppercase;letter-spacing:.045em;
 }
 .sethead .n-sp{width:24px;flex:none}
 .sethead .w-sp{flex:1.4;text-align:center}
@@ -572,7 +582,7 @@ h4.sec{
 .setrow.eff3 .stp.eff button{width:20px}
 .setrow.eff3 .stp .num{font-size:14px}
 .setrow.done .n{background:var(--acc);color:var(--on-acc)}
-.setrow.done{opacity:.45}
+.setrow.done{opacity:.7}   /* done reads as done (green number + check), and stays legible */
 /* why the next target is what it is (issue #17) */
 .progline{
   display:flex;align-items:flex-start;gap:7px;margin:6px 0 2px;
@@ -601,9 +611,9 @@ h4.sec{
   position:fixed;left:12px;right:12px;bottom:calc(88px + var(--sab));z-index:60;
   /* nearly opaque: the set rows underneath were reading through the old 82% and made the
      clock hard to pick out mid-set. The blur stays, so it still sits above the page. */
-  background:color-mix(in srgb,var(--surface) 97%,transparent);
-  backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);
-  border-radius:var(--r-lg);padding:12px 14px;
+  /* opaque: anything showing through made the clock hard to read mid-set */
+  background:var(--surface-2);border:var(--hair) solid var(--sep-op);
+  border-radius:var(--r-lg);padding:10px 12px;
   display:flex;align-items:center;gap:12px;
   box-shadow:0 12px 34px -8px rgba(0,0,0,.55);
   animation:slideup var(--med) var(--ease);
@@ -615,18 +625,33 @@ h4.sec{
 /* rest variant: −15/+15/Skip and the clock won't share one line on a phone, so the clock and
    bar take the top row and the controls take their own. The work timer keeps a single row —
    it only ever has two buttons. */
-#timer.rest{flex-direction:column;align-items:stretch;gap:10px}
-#timer.rest .head{display:flex;align-items:center;gap:12px}
-#timer.rest .acts{display:flex;align-items:center;gap:8px}
-#timer.rest .acts .btn{padding-top:11px;padding-bottom:11px}   /* sweaty hands, mid-set */
-#timer.rest .acts .skip{margin-left:auto;min-width:84px}
+#timer.rest{gap:8px}
+#timer.rest .mid{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:6px}
+#timer.rest .mid .t{min-width:0;line-height:1}
+#timer.rest .mid .bar{width:100%;flex:none}
+#timer .tadj{
+  flex:none;min-width:52px;height:46px;border-radius:12px;border:0;   /* sweaty hands, mid-set */
+  background:var(--surface-3);color:var(--label);font:inherit;font-size:16px;font-weight:600;
+  font-variant-numeric:tabular-nums;
+}
+#timer .tadj:active{transform:scale(.95)}
+#timer.rest .skip{flex:none;min-width:78px;height:46px}
+/* during a rest the strip from the bar down to the screen edge is solid: page content peeking
+   through the gap or the translucent tab bar made the bottom of the screen hard to read */
+body.resting #tabbar{background:var(--bg-el);z-index:61}
+body.resting #timer{box-shadow:0 0 0 12px var(--bg),0 40px 0 12px var(--bg)}
+/* a toast during a rest goes above the bar instead of on top of it */
+body.resting #toast{bottom:calc(166px + var(--sab))}
+/* while typing (body.kbd, set from visualViewport) the bar and the tab bar step aside:
+   both are fixed to the bottom and would sit on top of the field being edited */
+body.kbd #timer,body.kbd #tabbar{display:none}
 /* work timer (issue #16): the same bar doing the opposite job — outlined and tinted so a
    glance tells "you are holding this" apart from "you are recovering". */
 #timer.working{border:var(--hair) solid var(--acc)}
 #timer.working .t{color:var(--acc)}
 #timer.working .grow{flex:1;min-width:0}
 #timer.working .lbl{
-  font-size:12px;color:var(--label-2);margin-bottom:5px;text-transform:capitalize;
+  font-size:12px;color:var(--label-2);margin-bottom:5px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 
@@ -649,6 +674,7 @@ h4.sec{
   animation:sheetup .34s var(--ease);
   overscroll-behavior:contain;touch-action:pan-y;will-change:transform;
 }
+#modal-root.kb .sheet{padding-bottom:16px}
 :root[data-theme="light"] .sheet{background:var(--bg)}
 @keyframes sheetup{from{transform:translateY(100%)}to{transform:none}}
 .sheet .grab{width:36px;height:5px;border-radius:99px;background:var(--label-4);margin:6px auto 14px}
@@ -882,7 +908,7 @@ h4.sec{
 .today-row:active{background:var(--surface-3)}
 .today-row .lbl2{font-size:11px;font-weight:500;letter-spacing:.03em;text-transform:uppercase;color:var(--label-3)}
 .today-row .ttl{
-  font-weight:500;font-size:17px;line-height:1.25;text-transform:capitalize;
+  font-weight:500;font-size:17px;line-height:1.25;
   letter-spacing:-.012em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;
 }
 
@@ -926,7 +952,7 @@ h4.sec{
   max-width: 46vw; padding: 6px 11px; border-radius: 999px;
   border: 1px solid var(--sep); background: var(--surface-2); color: var(--label-3);
   font: inherit; font-size: .8rem; line-height: 1.2; cursor: pointer;
-  text-transform: capitalize; white-space: nowrap;
+  white-space: nowrap;
 }
 .exnav-n { overflow: hidden; text-overflow: ellipsis; }
 .exnav-m { display: flex; flex: none; font-size: .7rem; }
