@@ -138,16 +138,6 @@ button,.chip,.tile,.item,.wday,.cal-d,.swatch,.hm-c,.lrow,.seg button,.stp butto
 
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 
-/* ------------------------------------------------------------ type scale -- */
-.t-large  {font-size:34px;line-height:1.06;font-weight:700;letter-spacing:-.028em}
-.t-title  {font-size:28px;line-height:1.12;font-weight:700;letter-spacing:-.024em}
-.t-title2 {font-size:22px;line-height:1.18;font-weight:700;letter-spacing:-.021em}
-.t-head   {font-size:17px;line-height:1.29;font-weight:600;letter-spacing:-.012em}
-.t-body   {font-size:17px;line-height:1.29;font-weight:400;letter-spacing:-.012em}
-.t-callout{font-size:16px;line-height:1.31;font-weight:400;letter-spacing:-.009em}
-.t-sub    {font-size:15px;line-height:1.33;font-weight:400;letter-spacing:-.006em}
-.t-foot   {font-size:13px;line-height:1.38;font-weight:400;letter-spacing:-.001em}
-.t-cap    {font-size:12px;line-height:1.33;font-weight:400;letter-spacing:0}
 
 .muted{color:var(--label-2)} .dim{color:var(--label-3)}
 .small{font-size:13px;line-height:1.38}
@@ -197,8 +187,6 @@ h4.sec{
   font-size:13px;font-weight:400;letter-spacing:-.004em;color:var(--label-2);
   text-transform:none;margin:0 0 12px;
 }
-.divider{height:var(--hair);background:var(--sep);margin:14px 0;border:0}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .row{display:flex;align-items:center;gap:12px}
 .row.between{justify-content:space-between}
 
@@ -517,7 +505,7 @@ h4.sec{
 .sld.dragging .sld-knob{transform:translateX(-50%) scale(1.14)}
 
 /* --- checkbox --- */
-.chk,.ck{
+.chk{
   width:30px;height:30px;border-radius:50%;flex:none;
   display:flex;align-items:center;justify-content:center;
   background:none;box-shadow:inset 0 0 0 1.8px var(--label-4);color:transparent;
@@ -525,15 +513,12 @@ h4.sec{
 }
 .chk .icn{font-size:16px;--icon-stroke:2.6}
 .chk.on{background:var(--acc);box-shadow:none;color:var(--on-acc)}
-.chk:active,.ck:active{transform:scale(.9)}
-.ck svg{
-  width:16px;height:16px;stroke:transparent;fill:none;stroke-width:2.6;
-  stroke-linecap:round;stroke-linejoin:round;transition:stroke var(--fast);
-}
-.ck.on{background:var(--acc);box-shadow:none}
-.ck.on svg{stroke:var(--on-acc)}
+.chk:active{transform:scale(.9)}
 
 /* ------------------------------------------------------------- workout --- */
+.setmiss{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;
+  padding:8px 12px;border-radius:var(--r-sm, 10px);background:var(--surface-2);color:var(--orange);font-size:14px}
+.setmiss button{background:none;border:0;color:var(--acc);font:inherit;font-weight:600;padding:4px 0;flex:none}
 .wprog{height:4px;background:var(--surface-2);border-radius:99px;overflow:hidden;margin-bottom:16px}
 .wprog i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width var(--med) var(--ease)}
 .exmedia{position:relative;border-radius:var(--r-lg);overflow:hidden;background:#fff;margin-bottom:12px}
@@ -726,12 +711,6 @@ h4.sec{
   font-variant-numeric:tabular-nums;line-height:1;
 }
 .bw-read .u{font-size:19px;color:var(--label-2);font-weight:400;letter-spacing:-.01em}
-.bwin{display:flex;align-items:baseline;justify-content:center;gap:7px;margin:16px 0}
-.bwin input{
-  width:150px;background:none;border:none;outline:none;text-align:right;
-  font-size:52px;font-weight:600;letter-spacing:-.035em;color:var(--label);
-}
-.bwin span{color:var(--label-2);font-size:19px}
 
 /* --------------------------------------------------------------- charts -- */
 .chart{width:100%;overflow:hidden}

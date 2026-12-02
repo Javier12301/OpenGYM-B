@@ -173,3 +173,12 @@ describe('isHardSet', () => {
     expect(isHardSet({})).toBe(false)          // unrated is not hard, and not easy either
   })
 })
+
+describe('warm-ups and invalid sets (Fase 1.6)', () => {
+  it('are not counted as training effort', () => {
+    const S = { workouts: [W(1, [{ rir: 0, setType: 'warmup' }, { rir: 0, result: 'invalid' }, { rir: 2 }])] }
+    const sum = effortSummary(S, 0)
+    expect(sum.done).toBe(1)
+    expect(sum.rated).toBe(1)
+  })
+})

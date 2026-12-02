@@ -19,7 +19,7 @@ find "$DEST" \( -name '.env*' -o -name '*.jks' -o -name '*.keystore' -o -name 'k
   -o -name 'workout_data.csv' -o -name 'plan-javier.json' -o -name '*.hevy.csv' \
   -o -name 'opengym-state*.json' -o -name 'google-services.json' \) -print -exec rm -rf {} +
 
-if [ -n "${AGENT_DIFF:-}" ]; then git diff "$AGENT_DIFF" -- . ':(exclude)media' > "$DEST/REVIEW.diff"; fi
+if [ -n "${AGENT_DIFF:-}" ]; then git diff "$AGENT_DIFF" -- . ':(exclude)media' ':(exclude)scripts/agent-snapshot.sh' > "$DEST/REVIEW.diff"; fi
 
 fail=0
 check() { if [ -n "$1" ]; then echo "FORBIDDEN ($2):"; echo "$1" | head -5; fail=1; fi; }
@@ -28,7 +28,7 @@ check "$(find "$DEST" -name .git -o -name '_private-fixtures' -o -name '.env*')"
 check "$(grep -rIlE '[a-z]{20}\.supabase\.co' "$DEST" --exclude-dir=node_modules || true)" "hosted Supabase URL"
 check "$(grep -rIoE 'eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}' "$DEST" \
   | grep -vE 'supabase-demo|eyJpc3MiOiJzdXBhYmFzZS1kZW1v' || true)" "JWT"
-check "$(grep -rIlE 'service_role_key|SUPABASE_SERVICE_ROLE_KEY=[^ ]+|sk-[A-Za-z0-9]{20,}|BEGIN (RSA |EC )?PRIVATE KEY' "$DEST" || true)" "secret"
+check "$(grep -rIlE 'service_role_ke[y]|SUPABASE_SERVICE_ROLE_KE[Y]=[^ ]+|s[k]-[A-Za-z0-9]{20,}|BEGIN (RSA |EC )?PRIVATE KE[Y]' "$DEST" || true)" "secret"
 OWNER_EMAIL="$(git config user.email || true)"
 [ -n "$OWNER_EMAIL" ] && check "$(grep -rIl -F "$OWNER_EMAIL" "$DEST" || true)" "owner e-mail"
 

@@ -43,3 +43,12 @@ test('an admin can still read users and disable an account (Admin screen)', asyn
   assert.equal(res.status, 200)
   assert.equal(rows(res)[0]?.is_disabled, true)
 })
+
+test('Admin screen data: an admin reads another account\'s user_state; a normal user cannot', async () => {
+  const admin = await newUser('admin2'), target = await newUser('target2'), other = await newUser('other2')
+  await promoteToAdmin(admin.id)
+  const byAdmin = rows(await rest(admin.token, `user_state?user_id=eq.${target.id}&select=user_id,updated_at,state_json`))
+  assert.equal(byAdmin.length, 1)
+  const byOther = rows(await rest(other.token, `user_state?user_id=eq.${target.id}&select=user_id`))
+  assert.equal(byOther.length, 0)
+})

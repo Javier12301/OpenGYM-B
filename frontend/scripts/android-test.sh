@@ -31,6 +31,10 @@ if [ -z "${SKIP_BUILD:-}" ]; then
   (cd android && ANDROID_HOME="$SDK" ./gradlew assembleDebug -Pvariant="$VARIANT" --console=plain -q)
   "$ADB" install -r android/app/build/outputs/apk/debug/app-debug.apk
 fi
+if [ "$VARIANT" = local ]; then
+  # The local variant talks to `supabase start` on 127.0.0.1:54321 of THIS machine.
+  "$ADB" reverse tcp:54321 tcp:54321 >/dev/null
+fi
 
 if [ -n "$STATE" ]; then
   # Git Bash rewrites /data/... arguments into Windows paths; stop that, and hand adb a

@@ -1,6 +1,6 @@
 import { fmtNum, isoOf } from './format.js'
 import { exOr } from './exercises.js'
-import { fmtSec, isBw, modeOf, setResultOf, setTypeOf } from './history.js'
+import { fmtSec, isBw, modeOf, setResultOf, setTypeOf, setNumbers } from './history.js'
 
 const listOf = value => Array.isArray(value) ? value : []
 const unitOf = S => S && S.unit === 'lb' ? 'lb' : 'kg'
@@ -61,18 +61,22 @@ export const toCSV = (S, workouts) => {
   const rows = [['date', 'workout', 'exercise', 'set', 'setType', 'result', 'weight', 'unit', 'reps', 'rir', 'rpe', 'seconds', 'minutes', 'speed']]
   listOf(workouts).forEach(workout => {
     listOf(workout && workout.entries).forEach(entry => {
-      listOf(entry && entry.sets).forEach((set, index) => {
-        if (!(set && set.done)) return
-        rows.push([workout && workout.d, workout && workout.name, exOr(entry && entry.id).n, index + 1, ...setValues(entry, set, unit)])
+      // Numbered as on screen: warm-ups are "W", working sets count 1, 2, 3 on their own.
+      const done = listOf(entry && entry.sets).filter(set => set && set.done)
+      const nums = setNumbers(done)
+      done.forEach((set, index) => {
+        rows.push([workout && workout.d, workout && workout.name, exOr(entry && entry.id).n, nums[index], ...setValues(entry, set, unit)])
       })
     })
   })
   return rows.map(row => row.map(csvField).join(',')).join('\r\n')
 }
 
-const jsonSet = (entry, set, index) => {
+const jsonSet = (entry, set, index, label) => {
   const mode = modeOf(cfgOf(entry))
-  const out = { set: index + 1, setType: setTypeOf(set), result: setResultOf(set) }
+  // `set` stays the numeric position (format v1 consumers); `label` is what the screen shows:
+  // working sets numbered on their own (1, 2, 3), a warm-up "W".
+  const out = { set: index + 1, label, setType: setTypeOf(set), result: setResultOf(set) }
   if (mode === 'cardio') {
     if (set && set.min != null) out.minutes = set.min
     if (set && set.speed != null) out.speed = set.speed
@@ -99,7 +103,7 @@ export const toJSON = (S, workouts, range) => ({
       exercises: listOf(workout.entries).filter(Boolean).map(entry => ({
         exerciseId: entry.id || '',
         name: exOr(entry.id).n,
-        sets: listOf(entry.sets).map((set, index) => (set && set.done ? jsonSet(entry, set, index) : null)).filter(Boolean)
+        sets: (done => setNumbers(done).map((label, i) => jsonSet(entry, done[i], i, label)))(listOf(entry.sets).filter(set => set && set.done))
       }))
     }
     const duration = Number(workout.end) - Number(workout.start)

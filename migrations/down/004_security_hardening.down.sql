@@ -10,3 +10,7 @@ CREATE POLICY "profiles: own write"
 
 ALTER FUNCTION public.is_admin()        RESET search_path;
 ALTER FUNCTION public.handle_new_user() RESET search_path;
+ALTER FUNCTION public.epoch_ms_to_ts(bigint) RESET search_path;
+ALTER FUNCTION public.set_updated_at()       RESET search_path;
+GRANT EXECUTE ON FUNCTION public.handle_new_user() TO PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.guard_profile_privileged_columns() TO PUBLIC, anon, authenticated;  -- no-op if the function was already dropped above

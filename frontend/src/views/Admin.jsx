@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
-import { api } from '../lib/api.js'
 import { supabase, supabaseConfigured } from '../lib/supabase.js'
 import { fmtDate, fmtVol, fmtDur } from '../lib/format.js'
-import { workoutVolume, setsDone } from '../lib/history.js'
+import { workoutVolume } from '../lib/history.js'
 import { confirmSheet } from '../sheets.jsx'
 import Icon from '../components/Icon.jsx'
 import { Button } from '../components/ui.jsx'
@@ -25,64 +24,39 @@ function UserDetail({ id, onChanged, close }) {
   const toast = useUI(s => s.toast)
 
   useEffect(() => {
-    if (supabaseConfigured) {
-      Promise.all([
-        supabase.from('profiles').select('*').eq('id', id).single(),
-        supabase.from('workouts').select('*').eq('user_id', id).order('started_at', { ascending: false }),
-        supabase.from('bodyweight_logs').select('*').eq('user_id', id),
-        supabase.from('routines').select('*').eq('user_id', id),
-        supabase.from('user_settings').select('*').eq('user_id', id).single(),
-      ]).then(([profRes, woRes, bwRes, rouRes, setRes]) => {
-        if (profRes.error) throw profRes.error
-        const p = profRes.data
-        const wos = (woRes.data || []).map(w => ({
-          id: w.id,
-          name: w.name,
-          d: w.workout_date,
-          start: new Date(w.started_at).getTime(),
-          end: w.ended_at ? new Date(w.ended_at).getTime() : null,
-          vol: w.volume,
-          prs: w.prs,
-          entries: []
-        }))
-        setD({
-          user: {
-            id: p.id,
-            name: p.name || p.email,
-            email: p.email,
-            admin: p.role === 'admin',
-            disabled: p.is_disabled,
-            created: p.created_at
-          },
-          workouts: wos,
-          bodyweight: bwRes.data || [],
-          routines: rouRes.data || [],
-          unit: setRes.data?.unit || 'kg',
-          lastSync: new Date(p.updated_at).getTime()
-        })
-      }).catch(e => toast(e.message))
-      return
-    }
-
-    api('/api/admin/user?id=' + encodeURIComponent(id)).then(setD).catch(e => toast(e.message))
+    if (!supabaseConfigured) return
+    // The account's data lives in user_state.state_json (admins may read it: RLS "state: admin
+    // read"). The old per-table copies (workouts, routines...) were never filled.
+    Promise.all([
+      supabase.from('profiles').select('*').eq('id', id).single(),
+      supabase.from('user_state').select('*').eq('user_id', id).maybeSingle(),
+    ]).then(([profRes, stRes]) => {
+      if (profRes.error) throw profRes.error
+      if (stRes.error) throw stRes.error
+      const p = profRes.data
+      const st = stRes.data?.state_json || {}
+      const arr = v => (Array.isArray(v) ? v : [])
+      setD({
+        user: { id: p.id, name: p.name || p.email, email: p.email, admin: p.role === 'admin', disabled: p.is_disabled, created: p.created_at },
+        workouts: arr(st.workouts).filter(w => w && w.id).sort((a, b) => (b.start || 0) - (a.start || 0)),
+        bodyweight: arr(st.bodyweight),
+        routines: arr(st.routines),
+        unit: st.unit || 'kg',
+        lastSync: stRes.data?.updated_at ? new Date(stRes.data.updated_at).getTime() : null,
+        protocol: stRes.data?.protocol ?? null,
+      })
+    }).catch(e => toast(e.message))
   }, [id, toast])
 
   if (!d) return <div className="muted small">Loading…</div>
   const u = d.user
 
   const setDisabled = async disabled => {
-    if (supabaseConfigured) {
-      const { error } = await supabase.from('profiles').update({ is_disabled: disabled }).eq('id', u.id)
-      if (error) { toast(error.message); return }
-      toast(disabled ? 'User disabled' : 'User enabled')
-      onChanged()
-      close()
-      return
-    }
-
-    api('/api/admin/user/disable', { method: 'POST', body: JSON.stringify({ id: u.id, disabled }) })
-      .then(() => { toast(disabled ? 'User disabled' : 'User enabled'); onChanged(); close() })
-      .catch(e => toast(e.message))
+    const { error } = await supabase.from('profiles').update({ is_disabled: disabled }).eq('id', u.id)
+    if (error) { toast(error.message); return }
+    toast(disabled ? 'User disabled' : 'User enabled')
+    onChanged()
+    close()
   }
 
   return <>
@@ -91,6 +65,7 @@ function UserDetail({ id, onChanged, close }) {
       {u.admin && <span className="tag acc">admin</span>}
       {u.disabled && <span className="tag" style={{ color: 'var(--red)' }}>disabled</span>}
       <span className="tag">joined {u.created ? fmtDate(u.created.slice(0, 10)) : '—'}</span>
+      {d.protocol === 1 && <span className="tag">old app (sync v1)</span>}
     </div>
     <div className="tiles" style={{ textAlign: 'left' }}>
       <div className="tile"><div className="l">Workouts</div><div className="v" style={{ fontSize: '1.1rem' }}>{d.workouts.length}</div></div>
@@ -106,8 +81,8 @@ function UserDetail({ id, onChanged, close }) {
     {d.workouts.length ? <div className="list" style={{ gap: 0 }}>
       {d.workouts.slice(0, 60).map(w => <div key={w.id} className="row between" style={{ padding: '9px 2px', borderBottom: '1px solid var(--sep)' }}>
         <div><div className="small" style={{ fontWeight: 600 }}>{w.name}</div>
-          <div className="dim" style={{ fontSize: '.72rem' }}>{fmtDate(w.d, true)} · {w.end ? fmtDur(w.end - w.start) : ''} {w.prs?.length ? ' · ' + w.prs.length + ' PR' : ''}</div></div>
-        <span className="small muted">{fmtVol(w.vol ?? workoutVolume(w), d.unit)}</span>
+          <div className="dim" style={{ fontSize: '.72rem' }}>{fmtDate(w.d, true)} · {w.end && w.start ? fmtDur(w.end - w.start) : ''}</div></div>
+        <span className="small muted">{fmtVol(workoutVolume(w), d.unit)}</span>
       </div>)}
     </div> : <div className="empty small">No workouts logged.</div>}
   </>
@@ -117,36 +92,23 @@ function InvitesCard({ invites, reload }) {
   const toast = useUI(s => s.toast)
 
   const gen = async () => {
-    if (supabaseConfigured) {
-      const code = 'OG-' + Math.random().toString(36).slice(2, 8).toUpperCase()
-      const { error } = await supabase.from('invites').insert([{ code }])
-      if (error) { toast(error.message); return }
-      navigator.clipboard?.writeText(code).catch(() => {})
-      toast('Code ' + code + ' created & copied')
-      reload()
-      return
-    }
-
-    api('/api/admin/invites/new', { method: 'POST', body: '{}' })
-      .then(({ invite }) => { navigator.clipboard?.writeText(invite.code).catch(() => {}); toast('Code ' + invite.code + ' created & copied'); reload() })
-      .catch(e => toast(e.message))
+    const code = 'OG-' + Math.random().toString(36).slice(2, 8).toUpperCase()
+    const { error } = await supabase.from('invites').insert([{ code }])
+    if (error) { toast(error.message); return }
+    navigator.clipboard?.writeText(code).catch(() => {})
+    toast('Code ' + code + ' created & copied')
+    reload()
   }
 
   const revoke = async code => {
-    if (supabaseConfigured) {
-      const { error } = await supabase.from('invites').update({ is_revoked: true }).eq('code', code)
-      if (error) { toast(error.message); return }
-      toast('Code revoked')
-      reload()
-      return
-    }
-
-    api('/api/admin/invites/revoke', { method: 'POST', body: JSON.stringify({ code }) })
-      .then(() => { toast('Code revoked'); reload() }).catch(e => toast(e.message))
+    const { error } = await supabase.from('invites').update({ is_revoked: true }).eq('code', code)
+    if (error) { toast(error.message); return }
+    toast('Code revoked')
+    reload()
   }
 
-  const open = (invites || []).filter(i => !i.used_by && !i.usedBy && !i.is_revoked)
-  const used = (invites || []).filter(i => i.used_by || i.usedBy)
+  const open = (invites || []).filter(i => !i.used_by && !i.is_revoked)
+  const used = (invites || []).filter(i => i.used_by)
 
   return <div className="card">
     <div className="row between"><h2 style={{ margin: 0 }}>Invite codes</h2>
@@ -158,7 +120,7 @@ function InvitesCard({ invites, reload }) {
       <button className="iconbtn" style={{ width: 32, height: 30, borderRadius: 8, fontSize: 15, color: 'var(--red)' }} onClick={() => revoke(i.code)} aria-label="revoke"><Icon name="trash" /></button>
     </div>)}
     {used.map(i => <div key={i.code} className="row between dim" style={{ padding: '7px 2px', fontSize: '.8rem' }}>
-      <span style={{ fontFamily: 'monospace' }}>{i.code}</span><span>→ {i.usedByName || i.used_by || 'used'}</span>
+      <span style={{ fontFamily: 'monospace' }}>{i.code}</span><span>→ {i.used_by || 'used'}</span>
     </div>)}
     {!open.length && !used.length && <div className="dim small">No codes yet — generate one to invite someone.</div>}
   </div>
@@ -173,32 +135,31 @@ export default function Admin() {
   const [invites, setInvites] = useState(null)
 
   const loadUsers = async () => {
-    if (supabaseConfigured) {
-      const { data, error } = await supabase.from('profiles').select('*').order('created_at', { ascending: false })
-      if (error) { toast(error.message); return }
-      setUsers((data || []).map(p => ({
+    if (!supabaseConfigured) return
+    const { data, error } = await supabase.from('profiles').select('*').order('created_at', { ascending: false })
+    if (error) { toast(error.message); return }
+    // Sync times (and, once migration 005 is in, the sync protocol) without the state itself.
+    let st = await supabase.from('user_state').select('user_id, updated_at, protocol')
+    if (st.error) st = await supabase.from('user_state').select('user_id, updated_at')
+    const byUser = new Map((st.data || []).map(r => [r.user_id, r]))
+    setUsers((data || []).map(p => {
+      const s = byUser.get(p.id)
+      return {
         id: p.id,
         name: p.name || p.email,
         email: p.email,
         admin: p.role === 'admin',
         disabled: p.is_disabled,
-        lastSync: new Date(p.updated_at).getTime(),
-        workouts: '—'
-      })))
-      return
-    }
-
-    api('/api/admin/users').then(d => { setUsers(d.users) }).catch(e => toast(e.message || 'Failed to load'))
+        lastSync: s?.updated_at ? new Date(s.updated_at).getTime() : null,
+        oldApp: s?.protocol === 1,
+      }
+    }))
   }
 
   const loadInvites = async () => {
-    if (supabaseConfigured) {
-      const { data } = await supabase.from('invites').select('*').order('created_at', { ascending: false })
-      setInvites(data || [])
-      return
-    }
-
-    api('/api/admin/invites').then(d => setInvites(d.invites)).catch(() => {})
+    if (!supabaseConfigured) return
+    const { data } = await supabase.from('invites').select('*').order('created_at', { ascending: false })
+    setInvites(data || [])
   }
 
   useEffect(() => {
@@ -235,7 +196,7 @@ export default function Admin() {
     <div className="list">
       {(users || []).map(u => <div key={u.id} className="item" onClick={() => openUser(u.id)} style={u.disabled ? { opacity: .55 } : null}>
         <div className="grow"><div className="tt">{u.name} {u.admin && <span className="tag acc" style={{ marginLeft: 4 }}>admin</span>}{u.disabled && <span className="tag" style={{ marginLeft: 4, color: 'var(--red)' }}>off</span>}</div>
-          <div className="ss">synced {rel(u.lastSync)}</div></div>
+          <div className="ss">synced {rel(u.lastSync)}{u.oldApp ? ' · old app' : ''}</div></div>
         <Icon name="chevronRight" className="chev" />
       </div>)}
       {users && !users.length && <div className="empty">No users yet.</div>}

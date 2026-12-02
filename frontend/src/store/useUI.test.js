@@ -15,7 +15,6 @@ vi.mock('../lib/restTimer.js', () => ({
   getRestTimer: vi.fn(async () => null),
   onRestTimerEvent: vi.fn(() => () => {}),
 }))
-vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})) }))
 vi.mock('../lib/sound.js', () => ({ beep: vi.fn(), vibrate: vi.fn() }))
 
 let storeState

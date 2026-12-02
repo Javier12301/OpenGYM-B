@@ -34,12 +34,32 @@ Zustand 5 en Capacitor 7; datos locales (localStorage + archivo nativo) con sync
   las políticas `"... admin read"` le dan lectura de todo `user_state` y puede deshabilitar cuentas.
   Fix: `migrations/004_security_hardening.sql` (+ `migrations/down/`). Tests:
   `supabase/tests/security.test.mjs` (fallan 2/4 sin 004, pasan 4/4 con 004).
-  **🔒 No desplegado: requiere aplicar 004 en producción (SQL Editor) — ver [Runbook](#runbook-de-despliegue-y-rollback).**
+  **✅ Aplicado en producción 2026-12-01** (MCP `supabase-admin`, migraciones `004_security_hardening` + `004b_revoke_guard_trigger_exec`). Verificado: política vulnerable eliminada, trigger activo, `search_path` fijo en las 5 funciones, dueño sigue admin, sin roles ilegítimos. Respaldo previo: `_private-fixtures/prod-backups/2026-12-01-pre-004.sql` (fuera del repo).
 - `invites: public valid` permite listar invitaciones válidas sin auth (bajo impacto; revisar en Fase 1).
 - `migrations/001` **no se aplica limpio** en un Postgres nuevo (funciones que referencian tablas
   posteriores; triggers `SECURITY DEFINER` sin `search_path` que rompen el sign-up). Producción
-  funciona, luego **su esquema difiere de los archivos**. 🔒 Conviene un `supabase db dump --schema-only`
-  de producción para comparar (lo ejecuta el usuario).
+  funciona, luego **su esquema difiere de los archivos** (confirmado en 1.2b).
+
+### 1.2b Producción verificada (2026-12-01, MCP de Supabase en modo solo lectura)
+- Proyecto confirmado igual al de `frontend/.env`. 2 perfiles: el dueño (`admin`) y un amigo (`user`).
+  Ningún rol ilegítimo **todavía**. La política vulnerable `profiles: own write` está activa y no hay
+  trigger de protección → 004 sigue siendo urgente.
+- Tablas normalizadas: `workouts`, `workout_entries`, `workout_sets`, `routines`, `routine_exercises`,
+  `custom_exercises` = **0 filas**; `bodyweight_logs` 11, `exercise_weights` 97, `user_settings` 2.
+  Coincide exactamente con el 500 reproducido en local → **decisión 2.1 confirmada**.
+- `user_state` del dueño: 51 entrenos, mismos ids que el teléfono (hash idéntico), última escritura
+  2026-09-24. No hay pérdida de datos.
+- Esquema real ≠ archivos: `user_state` no tiene `client_updated_at` (el código no lo necesita).
+  `list_migrations` vacío: todo se aplicó por SQL Editor.
+- **Bug nuevo SYNC-06:** en 24 h, `sync-pull` recibió **62 POST con 401** (`missing sub claim`: el
+  cliente manda la anon key porque perdió la sesión pero sigue creyéndose logueado) y `sync-push`
+  ninguno. La app reintenta en silencio y los cambios nunca suben. Fix en Fase 1.1: un 401 marca la
+  sesión como expirada, conserva `dirty`, deja de reintentar y muestra "Sesión expirada — volvé a
+  entrar" sin borrar datos.
+- Security advisor: `search_path` mutable también en `epoch_ms_to_ts` y `set_updated_at`, y
+  `handle_new_user` con EXECUTE para anon/authenticated → agregados a 004 (el último no era
+  explotable: PostgREST no expone funciones de trigger). "Leaked password protection" desactivado:
+  irrelevante (solo Google OAuth).
 
 ### 1.3 Sync (reproducido en `supabase/tests/sync-v1.test.mjs`)
 - Whole-state LWW sobre `user_state.state_json`. `active` nunca se sincroniza.
@@ -120,12 +140,16 @@ Zustand 5 en Capacitor 7; datos locales (localStorage + archivo nativo) con sync
 ## 2. Arquitectura objetivo
 
 ### 2.1 Autoridad de datos
-`user_state.state_json` es la única fuente funcional (verificado en 1.3). Plan: autoridad única; las
+`user_state.state_json` es la única fuente funcional (verificado en 1.3 y en producción, 1.2b). Plan: autoridad única; las
 escrituras normalizadas salen del sync (tablas se conservan, sin migraciones destructivas); Admin pasa
 a RPCs sobre `profiles` + `user_state`. 🔒 Confirmación opcional: logs de `sync-push` en el dashboard
 deberían mostrar el mismo 500.
 
 ### 2.2 Protocolo de sync v2
+> **Implementado (2026-12-01)** con dos desvíos registrados en el Decision log: base de 3 vías en
+> lugar de `_gen/_chg/_del`, y reglas legacy en un trigger de BD. Lo que sigue es el diseño original;
+> el estado real está en "Sync v2 tal como quedó" al final de esta sección.
+
 - **CAS atómico:** migración aditiva `user_state.rev bigint default 0`, `user_state.protocol smallint
   default 1`; RPC `push_state(p_state jsonb, p_base_rev bigint, p_request_id uuid)` (`SECURITY
   INVOKER`) que hace `UPDATE … SET state_json, rev=rev+1, protocol=2 WHERE user_id=auth.uid() AND
@@ -143,6 +167,23 @@ deberían mostrar el mismo 500.
 - **Transición APK antiguas:** cuenta `protocol=1` → comportamiento v1 intacto; cuenta `protocol=2` →
   push legacy rechazado `409 upgrade_required` sin escribir (la APK vieja conserva sus datos dirty);
   `sync_audit` registra rechazos (sin payload); test de no-bucle v1→v2.
+
+**Sync v2 tal como quedó** (`migrations/005_sync_v2.sql`, `frontend/src/lib/sync-{merge,engine,transport}.js`):
+- Servidor: `push_state(p_state, p_base_rev, p_request_id, p_user)` `SECURITY DEFINER` fijado a
+  `auth.uid()`; `wrong_user` si la sesión cambió de cuenta. Trigger `user_state_versioning`: v1 en cuenta
+  protocol 1 → `rev+1`; en protocol 2 → `OG409 upgrade_required`; `rev`/`protocol` solo los cambia
+  `push_state` (flag de transacción), nunca hacia atrás. `sync_requests` cerrado a clientes; sin DELETE
+  de cliente sobre `user_state`. `sync_audit` no se hizo (los rechazos ya quedan en logs de la función).
+- Cliente: base = último estado acordado `{rev, state, sid}` (SQLite `sync_meta` / localStorage). `_sid`
+  identifica la copia local de los datos; cambia al reemplazarlos (instalación, reset, importar,
+  sign-out) y una base de otra copia se ignora → unión sin borrar nada. Sin base: se adopta la cuenta y
+  se suman los registros solo locales (sin el plan vacío inicial); con edits v1 sin enviar, merge con
+  local ganando. El orden de las colecciones sigue al lado que lo cambió (converge, sin pushes infinitos).
+- Store: ciclos serializados; resultado aplicado en todas las plataformas; la base se guarda después
+  de persistir el estado (incluido el archivo nativo); edits durante el ciclo se re-aplican y quedan
+  pendientes; sesión vencida → toast una vez y `syncIssue='auth'`.
+- Conflictos: gana local, la versión remota va a `S._conflicts` (300 entradas); rutinas además como copia
+  "(conflicto)" con id por contenido. **Pendiente (Fase 2):** UI para ver/resolver `_conflicts`.
 
 ### 2.3 Seguridad, Admin y flags
 - Hotfix inmediato: `004_security_hardening.sql` (hecho, no desplegado).
@@ -163,7 +204,7 @@ variante o si se intenta un release de una variante de prueba. Los 6 casos verif
 
 ## 3. Fases
 
-### Fase 0 — Auditoría y preparación · 🟡
+### Fase 0 — Auditoría y preparación · ✅
 | # | Tarea | Estado |
 |---|---|---|
 | 0.1 | Preservar trabajo offline; variantes + guard; build normal y offline | ✅ `a9c0559`, `e93e52f`, `d33cfaf` |
@@ -176,7 +217,37 @@ variante o si se intenta un release de una variante de prueba. Los 6 casos verif
 | 0.8 | Snapshot saneado para agentes secundarios (`scripts/agent-snapshot.sh`) | ✅ detector probado con la config real plantada |
 **Puerta:** builds y guard ✅, 484 tests ✅, Supabase local ✅, Playwright smoke ✅, docs ✅. Cerrada 2026-12-01 (merge a `next`). La APK `.local` contra Supabase local se valida en Fase 1.1 (es donde se usa).
 
-### Fase 1 — Estabilidad y limpieza · ⬜
+### Fase 1 — Estabilidad y limpieza · ✅ (puerta pasada 2026-12-02; despliegue pendiente de OK)
+**Estado (2026-12-01):**
+- 1.1 Sync v2 ✅ en local (no desplegado): 530 Vitest, 30 tests de BD (`npm run test:db`), review de
+  Codex procesada (11 hallazgos: 10 corregidos en `5a34b39b4`, el de sign-out ya estaba en `9405b2225`).
+  Verificado en emulador con APK `.local`: login, sync en ambos sentidos con un 2.º dispositivo,
+  borrado+edición concurrentes, sign-out offline con diálogo y Reintentar, respaldos en `files/backups/`.
+  Limitaciones: la prueba de mutación de SQL no sirve (cambió la firma de la RPC); en offline el diálogo
+  tarda ~9 s (supabase-js reintenta; tope 8 s).
+- 1.2 Sign-out seguro ✅ (`9405b2225`).
+- 1.3 Admin ✅ (`0dce8190a`): lee `profiles` + `user_state` (política existente `state: admin read`), sin
+  `/api/admin/*`; marca cuentas con app vieja (protocol 1). Arreglo: en la APK `user.admin` nunca se cargaba.
+  `sync-push` v1 ya no escribe tablas normalizadas (respondía 500 siempre). `user_flags` → Fase 5.
+- 1.4 Legacy eliminado ✅ (`ccafe9949`): `api/`, `web/`, `website/`, Docker/Render/nginx, `lib/api.js`,
+  `lib/push.js`, passkeys, push web, heartbeat `/api/activity`, fallbacks de `useStore`, proxy `/api`.
+  Codex (snapshot saneado): sin referencias rotas ni cambios no buscados para Supabase/guest/demo.
+- 1.5 Código muerto ✅ (`0e7f52267`): `NumField`, shim `Stepper`, `TextArea`, `isTimed`, CSS `.t-*`
+  `.divider` `.grid2` `.bwin` `.ck`; un solo `fmtSec`, `todayISO` sobre `isoOf`, `WEEK_ORDER` en `format.js`.
+  `VAULT` no existía ya. Claves huérfanas de `es.js`: no se tocaron (inofensivas).
+- 1.6 Series ✅ (`d4bf8e009` + fixes de Codex en `b0bb4b498`): numeración W,1,2 en pantalla y CSV
+  (JSON: `set` numérico como antes + `label`); aviso "Falta(n) N serie(s) de trabajo · + Añadir serie"
+  (no cuenta inválidas); `countsForVolume` en effort, músculos (también carga planificada), Stats
+  (top set y RIR medio por ejercicio) e import (calentamientos importados siguen siendo calentamientos,
+  también al reimportar el CSV propio). Verificado en emulador `.local`.
+- 1.7 Ports ✅ (`b0bb4b498`): hold cronometrado se detiene al descartar/terminar/cambiar ejercicio
+  (antes seguía y escribía sobre un entreno inexistente; `e2e/timers.spec.js`); import: nombres Smith
+  y dos sesiones el mismo día (#505). "Quitar ejercicio" no existe en el fork → ese port no aplica.
+- **Puerta ✅** (2026-12-02): 544 Vitest, 10 e2e, build OK; Codex sin críticos; app OFFLINE con datos
+  reales: 51 entrenos cargados, rutina iniciada, 2 series, terminada (52), force-stop + reabrir → 52 y
+  `files/opengym-state.json` actualizado. Capturas en `_private-fixtures/screens/gate1-*`.
+- Despliegue a producción: **pendiente de OK** (orden: 005 → `sync-push` → APK del dueño).
+
 Tareas (dependencias entre paréntesis):
 1. Sync v2 (0.4): migración 005 aditiva + RPC `push_state`; Edge Function con ramas v1/v2; cliente con
    generaciones, base y merge 3 vías; aplicar resultado también en móvil; `mergePullIntoS` sobre `DEF`.
@@ -280,19 +351,29 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 | 2026-12-01 | Hotfix 004 separado del sync v2 | Es urgente y desplegable solo |
 | 2026-12-01 | `user_state.state_json` como autoridad (pendiente solo confirmación de logs) | Normalizadas nunca recibieron entrenos/rutinas; solo Admin las lee |
 | 2026-12-01 | Fixtures de Playwright generados en el navegador desde `demoSeed.js` | Sin datos reales; mismos módulos que la app |
+| 2026-12-01 | Sync v2 con base de 3 vías (último estado acordado) en vez de `_gen/_chg/_del` | Mismo resultado sin anotar cada edición; menos código tocado en la app |
+| 2026-12-01 | Reglas legacy y de `rev/protocol` en un trigger de BD, no en la Edge Function | Valen para cualquier escritor, incluidas funciones ya desplegadas |
+| 2026-12-01 | `_sid` (id de la copia local) en vez de heurística "dispositivo vacío" | Borrar el último registro es un borrado real; reinstalar/importar nunca borra |
+| 2026-12-02 | Admin sin RPCs nuevas ni `user_flags` | La política RLS de lectura admin ya existía; las flags no hacen falta hasta MCP |
+| 2026-12-02 | Export JSON conserva `set` numérico y añade `label` | Formato `opengym_history: 1` sin romper consumidores |
+| 2026-12-02 | Merge de `phase/1-stability` a `next` sin desplegar | Puerta de Fase 1 pasada; producción espera OK del dueño |
+| 2026-12-01 | Variante `.local` vía `adb reverse` a 127.0.0.1 + network config solo en debug | 10.0.2.2 por http es contenido mixto dentro de la app https |
 
 ## 8. Pendientes del usuario 🔒
-1. **Aplicar `004_security_hardening.sql` en producción** (urgente) y revisar perfiles con rol ≠ user.
-2. Opcional: logs de `sync-push` (confirmar 500) y `supabase db dump --schema-only` de producción.
 3. Decidir sobre `media/` y sobre purgar datos personales del historial Git.
 4. Checkpoint de la Entrega 1.
 
 ## Handoff
-- **Rama de trabajo:** `phase/1-stability` (sale de `next`, que ya incluye Fase 0). `master` intacto.
-- **Siguiente tarea:** Fase 1.1 sync v2 (rama `phase/1-stability`): tests de las rutas de pérdida primero.
+- **Rama de trabajo:** `next` (incluye Fases 0 y 1). Fase 2 en `phase/2-mobile-ui`. `master` intacto.
+- **Último commit Fase 1:** `b0bb4b498` + docs.
+- **Siguiente tarea:** Fase 2 (UI móvil) desde el punto 1 (Plan: `.tag`, test UI-01 marcado `test.fail`).
+- **APK `.local`:** `VARIANT=local bash frontend/scripts/android-test.sh`; sesión de prueba creando un
+  usuario sintético en el stack local e inyectándola en `localStorage['sb-127-auth-token']` + reload
+  (el login es solo Google).
 - **Entorno:** ver `AGENTS.md`. Supabase local: `supabase start` (+ `supabase functions serve` para
   tests de sync). App de pruebas en emulador: `openGym OFFLINE` sembrada con
   `D:\Proyectos\GYM\_private-fixtures\state-native.json` (re-sembrar con
   `SKIP_BUILD=1 bash frontend/scripts/android-test.sh <snapshot>`).
+- **Producción:** MCP `supabase` (solo lectura, uso diario) y `supabase-admin` (escritura; solo migraciones/deploys autorizados). Desde ahora `list_migrations` registra lo aplicado por MCP.
 - **No hacer:** instalar la variante normal sobre la app logueada del emulador; tocar producción;
   pasar datos reales a agentes secundarios.

@@ -56,10 +56,6 @@ export const TextField = forwardRef(function TextField({ className = '', ...rest
   return <input ref={ref} className={'field ' + className} {...rest} />
 })
 
-export function TextArea({ className = '', ...rest }) {
-  return <textarea className={'field area ' + className} {...rest} />
-}
-
 export function SearchField({ value, onChange, onClear, ...rest }) {
   return (
     <div className="searchf">

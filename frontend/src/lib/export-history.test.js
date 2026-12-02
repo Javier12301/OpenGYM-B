@@ -130,3 +130,16 @@ describe('export-history — an export is the log of what happened', () => {
     expect(toJSON(S, S.workouts, range).workouts[0].exercises[0].sets.length).toBe(1)
   })
 })
+
+describe('set numbers in exports (Fase 1.6)', () => {
+  it('CSV and JSON number working sets on their own and mark warm-ups W', () => {
+    const S = { unit: 'kg', workouts: [{ id: 'w1', d: '2026-11-30', name: 'Push', start: 0, end: 60000,
+      entries: [{ id: LIFT, target: { sets: 2, reps: 8 }, sets: [
+        { setType: 'warmup', w: 20, r: 10, done: true }, { w: 60, r: 8, done: true }, { w: 60, r: 8, done: false }, { w: 60, r: 7, done: true }] }] }] }
+    const csvSets = toCSV(S, S.workouts).split('\r\n').slice(1).map(r => r.split(',')[3])
+    expect(csvSets).toEqual(['W', '1', '2'])
+    const json = toJSON(S, S.workouts)
+    expect(json.workouts[0].exercises[0].sets.map(s => s.label)).toEqual(['W', '1', '2'])
+    expect(json.workouts[0].exercises[0].sets.map(s => s.set)).toEqual([1, 2, 3])
+  })
+})

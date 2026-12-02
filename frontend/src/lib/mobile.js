@@ -67,6 +67,34 @@ export async function shareExport(json, filename) {
   await Share.share({ title: filename, url: w.uri })
 }
 
+// Automatic copy of the whole state taken right before a sign-out clears the device. Private app
+// storage on mobile (backups/, newest 3 kept), localStorage on the web (newest 3). Never throws:
+// a failed backup must not block signing out, and the caller already warned about unsynced data.
+export const SIGNOUT_BACKUPS_KEEP = 3
+export async function saveSignOutBackup(state) {
+  const json = JSON.stringify(state)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  try {
+    if (!MOBILE) {
+      const list = JSON.parse(localStorage.getItem('gym_signout_backups') || '[]')
+      list.push({ at: stamp, state: json })
+      localStorage.setItem('gym_signout_backups', JSON.stringify(list.slice(-SIGNOUT_BACKUPS_KEEP)))
+      return true
+    }
+    const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem')
+    await Filesystem.writeFile({ path: `backups/opengym-signout-backup-${stamp}.json`, directory: Directory.Data,
+      data: json, encoding: Encoding.UTF8, recursive: true })
+    const { files } = await Filesystem.readdir({ path: 'backups', directory: Directory.Data })
+    const old = files.map(f => f.name || f).filter(n => n.startsWith('opengym-signout-backup-')).sort()
+      .slice(0, -SIGNOUT_BACKUPS_KEEP)
+    for (const n of old) await Filesystem.deleteFile({ path: `backups/${n}`, directory: Directory.Data }).catch(() => {})
+    return true
+  } catch (e) {
+    console.warn('[signout] backup failed', e)
+    return false
+  }
+}
+
 // Capacitor's app-resume event. More dependable than `visibilitychange` for "the user just came
 // back from WhatsApp", which is the moment anything that ran natively while frozen has to be
 // reconciled. Returns a cleanup function; a no-op off mobile.
