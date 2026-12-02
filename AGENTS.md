@@ -22,7 +22,7 @@ npm run test:e2e             # Playwright, mobile UI in --mode e2e (no backend, 
 npm run test:db              # node --test ../supabase/tests (needs: supabase start; functions serve for sync tests)
 npm run build:mobile         # production web bundle (variant normal)
 npm run build:offline        # test bundle, no Supabase
-npm run build:local          # test bundle -> local Supabase at 10.0.2.2:54321
+npm run build:local          # test bundle -> local Supabase (127.0.0.1:54321 via adb reverse)
 bash scripts/android-test.sh [snapshot.json]   # build+install+seed the OFFLINE copy (VARIANT=local for local)
 node scripts/android-cdp.mjs eval|click|text|go|shot ...   # drive the WebView by selector
 ```
