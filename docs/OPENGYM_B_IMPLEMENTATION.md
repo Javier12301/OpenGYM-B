@@ -395,11 +395,20 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 4. Checkpoint de la Entrega 1.
 
 ## Handoff
-- **Rama de trabajo:** `next` (incluye Fases 0, 1 y 2). `master` intacto. Nada desplegado salvo 004.
-- **Último commit Fase 2:** `23b7e6cf2` + docs, mergeado a `next`.
-- **Siguiente tarea:** Checkpoint manual de la Entrega 1 (🔒 usuario): probar OFFLINE; luego, con OK,
-  desplegar en orden 005 → `sync-push` v2 → APK (verificar antes que la firma coincide con la
-  instalada en el teléfono). Después, alcance de la Entrega 2 (Fase 3).
+- **Rama de trabajo:** `next` (Fases 0–2 + `fix/expired-session`). `master` intacto, sin push.
+- **Desplegado 2026-12-02 (OK del dueño):** respaldo previo en `_private-fixtures/prod-backups/
+  2026-12-02-pre-005-{data,schema}.sql` y copia del teléfono en `_private-fixtures/phone-backup-2026-12-02/`;
+  migración 005 aplicada; `sync-push` v4 desplegada (CLI, `verify_jwt` intacto); APK normal debug
+  (1.4.0, versionCode 6, firma debug `7c53…30e1` = la instalada) sobre la app del dueño, datos intactos
+  (74 entrenos; servidor tenía 51).
+- **Hallazgo:** el teléfono no sincronizaba desde 2026-09-24: `gym_user` sin sesión de Supabase
+  (authExpired silencioso, Ajustes decía "activa"). Fix `8c1375acc`: aviso + "Volver a iniciar sesión".
+  Primera sync simulada con datos reales (marca `dirty`=1 → gana el teléfono): 74 entrenos, 0 pérdidas,
+  4 rutinas "(conflicto)" = versiones viejas del servidor.
+- **Siguiente tarea:** el dueño inicia sesión de nuevo en el teléfono → verificar en servidor
+  `rev>0, protocol=2`, 74 entrenos. Validar unos días; luego merge `next`→`master` (OK) y Entrega 2
+  (Fase 3). Fase 7: el teléfono usa firma **debug**; pasar a firma release exige reinstalar (pérdida de
+  datos locales) → planificar con export/import antes.
 - **APK `.local`:** `VARIANT=local bash frontend/scripts/android-test.sh`; sesión de prueba creando un
   usuario sintético en el stack local e inyectándola en `localStorage['sb-127-auth-token']` + reload
   (el login es solo Google).
