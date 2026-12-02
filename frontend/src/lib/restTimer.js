@@ -28,12 +28,25 @@ const plugin = async () => {
   return box
 }
 
+// The OS asks once, when a workout starts — not in the middle of a set, which is where the first
+// rest used to pop the dialog. A rest only checks; without the permission the in-app timer still
+// runs, there is just no notification.
+export function askNotificationPermission() {
+  if (!MOBILE) return
+  return enqueue(async () => {
+    try {
+      const { LocalNotifications } = await import('@capacitor/local-notifications')
+      const perm = await LocalNotifications.checkPermissions()
+      if (perm.display === 'prompt' || perm.display === 'prompt-with-rationale') await LocalNotifications.requestPermissions()
+    } catch (e) { /* no notifications, no harm */ }
+  })
+}
+
 export function showRestTimer(endsAt, label, nextLabel, sound) {
   if (!MOBILE) return
   return enqueue(async () => {
     const { LocalNotifications } = await import('@capacitor/local-notifications')
-    let perm = await LocalNotifications.checkPermissions()
-    if (perm.display !== 'granted') perm = await LocalNotifications.requestPermissions()
+    const perm = await LocalNotifications.checkPermissions()
     if (perm.display !== 'granted') return
     try {
       const { p: RestTimer } = await plugin()

@@ -14,6 +14,7 @@
     "build:local": "vite build --mode supalocal && cap sync android",
     "android:test": "bash scripts/android-test.sh",
     "test:e2e": "playwright test",
+    "test:visual": "playwright test e2e/visual.spec.js",
     "test:db": "node --test \"../supabase/tests/*.test.mjs\""
   },
   "license": "AGPL-3.0-or-later",

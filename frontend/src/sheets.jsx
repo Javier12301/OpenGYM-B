@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { askNotificationPermission } from './lib/restTimer.js'
 import { useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
 import { EXDB, EXIDX, BODYPARTS, isCardio, isBodyweightEq, allExercises, equipmentOf, exOr } from './lib/exercises.js'
@@ -1603,6 +1604,7 @@ export function beginWorkout(routineId, bw, opts) {
     s.active = { id: uid(), d: todayISO(), start: Date.now(), routineId, name: (opts && opts.name) || (r ? r.name : t('Freestyle')), bw: bw || null, cur: 0, entries }
   })
   useUI.getState().stopRest()
+  askNotificationPermission()
   nav('/workout')
 }
 function TopWeight({ entryIdx, close }) {
