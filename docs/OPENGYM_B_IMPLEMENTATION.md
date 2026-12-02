@@ -416,6 +416,12 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
   restauraba rutinas borradas y subía en bucle (rev 1→9 en minutos). Ahora el store clona base y
   resultado. Verificado en el teléfono: estable (rev 10 sin cambios al forzar sync), 4 copias
   "(conflicto)" borradas por la UI → servidor rev 14, 8 rutinas, 74 entrenos.
+- **Selector de día por carpetas (`7e5f4f2c8`):** asignar día / cambiar este día agrupa rutinas por
+  colección (`components/RoutinePickList.jsx`, `e2e/day-picker.spec.js`). Instalado y verificado en el
+  teléfono. Tests: 552 Vitest + 40 Playwright.
+- **Próximo chat:** trabajar en el emulador (variantes offline/local). Pendiente: merge next→master y
+  push (OK usuario), luego Entrega 2 / Fase 3 (discos, drop sets, reps reales, RIR). Mejoras: ofrecer
+  restaurar backup de signout tras re-login; UI y tope para `_conflicts`.
 - **Siguiente tarea (hecho el re-login):** el dueño inicia sesión de nuevo en el teléfono → verificar en servidor
   `rev>0, protocol=2`, 74 entrenos. Validar unos días; luego merge `next`→`master` (OK) y Entrega 2
   (Fase 3). Fase 7: el teléfono usa firma **debug**; pasar a firma release exige reinstalar (pérdida de
