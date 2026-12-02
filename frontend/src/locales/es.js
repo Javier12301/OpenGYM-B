@@ -165,6 +165,8 @@ export default {
   'Weights bumped to {0}': 'Pesos subidos a {0}',
   'Remove set': 'Quitar serie',
   'Add set': 'Añadir serie',
+  '15 s less': '15 s menos',
+  '15 s more': '15 s más',
   '1 working set missing': 'Falta 1 serie de trabajo',
   '{0} working sets missing': 'Faltan {0} series de trabajo',
   'Cardio logged': 'Cardio registrado',

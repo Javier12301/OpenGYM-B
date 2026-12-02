@@ -608,9 +608,9 @@ h4.sec{
   position:fixed;left:12px;right:12px;bottom:calc(88px + var(--sab));z-index:60;
   /* nearly opaque: the set rows underneath were reading through the old 82% and made the
      clock hard to pick out mid-set. The blur stays, so it still sits above the page. */
-  background:color-mix(in srgb,var(--surface) 97%,transparent);
-  backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);
-  border-radius:var(--r-lg);padding:12px 14px;
+  /* opaque: anything showing through made the clock hard to read mid-set */
+  background:var(--surface-2);border:var(--hair) solid var(--sep-op);
+  border-radius:var(--r-lg);padding:10px 12px;
   display:flex;align-items:center;gap:12px;
   box-shadow:0 12px 34px -8px rgba(0,0,0,.55);
   animation:slideup var(--med) var(--ease);
@@ -622,11 +622,26 @@ h4.sec{
 /* rest variant: −15/+15/Skip and the clock won't share one line on a phone, so the clock and
    bar take the top row and the controls take their own. The work timer keeps a single row —
    it only ever has two buttons. */
-#timer.rest{flex-direction:column;align-items:stretch;gap:10px}
-#timer.rest .head{display:flex;align-items:center;gap:12px}
-#timer.rest .acts{display:flex;align-items:center;gap:8px}
-#timer.rest .acts .btn{padding-top:11px;padding-bottom:11px}   /* sweaty hands, mid-set */
-#timer.rest .acts .skip{margin-left:auto;min-width:84px}
+#timer.rest{gap:8px}
+#timer.rest .mid{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:6px}
+#timer.rest .mid .t{min-width:0;line-height:1}
+#timer.rest .mid .bar{width:100%;flex:none}
+#timer .tadj{
+  flex:none;min-width:52px;height:46px;border-radius:12px;border:0;   /* sweaty hands, mid-set */
+  background:var(--surface-3);color:var(--label);font:inherit;font-size:16px;font-weight:600;
+  font-variant-numeric:tabular-nums;
+}
+#timer .tadj:active{transform:scale(.95)}
+#timer.rest .skip{flex:none;min-width:78px;height:46px}
+/* during a rest the strip from the bar down to the screen edge is solid: page content peeking
+   through the gap or the translucent tab bar made the bottom of the screen hard to read */
+body.resting #tabbar{background:var(--bg-el);z-index:61}
+body.resting #timer{box-shadow:0 0 0 12px var(--bg),0 40px 0 12px var(--bg)}
+/* a toast during a rest goes above the bar instead of on top of it */
+body.resting #toast{bottom:calc(166px + var(--sab))}
+/* while typing (body.kbd, set from visualViewport) the bar and the tab bar step aside:
+   both are fixed to the bottom and would sit on top of the field being edited */
+body.kbd #timer,body.kbd #tabbar{display:none}
 /* work timer (issue #16): the same bar doing the opposite job — outlined and tinted so a
    glance tells "you are holding this" apart from "you are recovering". */
 #timer.working{border:var(--hair) solid var(--acc)}
