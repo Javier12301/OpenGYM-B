@@ -6,6 +6,18 @@ export const todayISO = () => isoOf(new Date())
 /** Weekdays Monday-first (0 = Sunday, as in Date#getDay). */
 export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]
 
+const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+/** A routine name without a leading weekday the row already shows ("Lunes - Pecho" next to
+ *  "Lunes" reads "Pecho"). Display only: the stored name is never changed. Accents and case are
+ *  ignored; a name that is nothing but the day is kept whole. */
+export function withoutDayPrefix(name, day) {
+  const n = String(name || ''), d = fold(day)
+  if (!d || !fold(n).startsWith(d)) return n
+  if (/[\p{L}\p{N}]/u.test(n.charAt(day.length))) return n   // 'Lunesday' is not 'Lunes'
+  const rest = n.slice(day.length).replace(/^\s*[-–—:·|/,.]?\s*/, '')
+  return rest || n
+}
+
 export const DAYN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 export const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

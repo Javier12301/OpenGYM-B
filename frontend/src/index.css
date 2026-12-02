@@ -350,9 +350,16 @@ h4.sec{
 .tag{
   display:inline-flex;align-items:center;gap:3px;background:var(--surface-2);
   color:var(--label-2);border-radius:6px;padding:3px 7px;font-size:12px;
-  font-weight:500;text-transform:capitalize;
+  font-weight:500;min-width:0;max-width:100%;
 }
+.tag > .tag-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag > .icn{flex:none}
+/* Plan week rows: the weekday keeps its width, the routine chip takes the rest and truncates. */
+.wkday{flex:none;width:6.2em}
+.wkroutine{min-width:0;display:flex;justify-content:flex-end}
 .tag.acc{background:var(--acc-soft);color:var(--acc)}
+/* A text action inside a section heading row. */
+.link{background:none;border:0;color:var(--acc);font:inherit;font-size:15px;font-weight:600;padding:6px 2px}
 
 /* ---------------------------------------------------------------- chips -- */
 .chips{

@@ -420,3 +420,14 @@ describe('missing working sets ignore invalid sets (Codex review)', () => {
     expect(missingWorkingSets({ id: LIFT, target: { sets: 3, reps: 8 }, sets: [{}, {}, { result: 'invalid' }] })).toBe(1)
   })
 })
+
+describe('withoutDayPrefix (Fase 2.1, display only)', () => {
+  it('drops a leading weekday and its separator, ignoring accents and case', async () => {
+    const { withoutDayPrefix } = await import('./format.js')
+    expect(withoutDayPrefix('Lunes - Pecho / Triceps', 'Lunes')).toBe('Pecho / Triceps')
+    expect(withoutDayPrefix('miercoles: Piernas', 'Miércoles')).toBe('Piernas')
+    expect(withoutDayPrefix('Push', 'Lunes')).toBe('Push')
+    expect(withoutDayPrefix('Lunes', 'Lunes')).toBe('Lunes')
+    expect(withoutDayPrefix('Lunesday plan', 'Lunes')).toBe('Lunesday plan')
+  })
+})

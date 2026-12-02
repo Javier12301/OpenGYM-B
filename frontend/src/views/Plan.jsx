@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
-import { DAYN, uid, exCount, WEEK_ORDER } from '../lib/format.js'
+import { DAYN, uid, exCount, WEEK_ORDER, withoutDayPrefix } from '../lib/format.js'
 import { t } from '../lib/i18n.js'
 import { dayAssignSheet, loadStarterPlan, planToolsSheet, planPickerSheet, collectionSheet } from '../sheets.jsx'
 import { activePlan, groupRoutines } from '../lib/plans.js'
@@ -35,24 +35,28 @@ export default function Plan() {
       <button className="iconbtn" onClick={planToolsSheet} aria-label={t('Share your plan')} title={t('Share your plan')}><Icon name="upload" /></button>
     </div>
     <div className="cols"><div>
-      {/* The active program, and one tap to change it. Shown only once there is more than one
-          plan or the user has gone looking — a single unnamed plan is just "your week". */}
-      <div className="item" data-testid="active-plan" onClick={planPickerSheet} style={{ marginBottom: 14 }}>
+      {/* The active program, and one tap to change it — only once there is more than one plan.
+          With a single plan it is just "your week", and the way to a second plan is the small
+          link beside the schedule heading (the picker is the only place plans are created). */}
+      {planCount > 1 && <div className="item" data-testid="active-plan" onClick={planPickerSheet} style={{ marginBottom: 14 }}>
         <span className="lrow-i"><Icon name="calendar" /></span>
         <div className="grow">
           <div className="tt">{plan ? plan.name : t('Your week')}</div>
-          <div className="ss">{planCount > 1 ? t('{0} plans', planCount) : t('Tap to add another plan')}</div>
+          <div className="ss">{t('{0} plans', planCount)}</div>
         </div>
         <span className="tag">{t('Change plan')}</span>
         <Icon name="chevronRight" className="chev" />
-      </div>
-      <h4 className="sec">{t('Week schedule')}</h4>
+      </div>}
+      {planCount > 1 ? <h4 className="sec">{t('Week schedule')}</h4> : <div className="row between" style={{ alignItems: 'baseline' }}>
+        <h4 className="sec">{t('Week schedule')}</h4>
+        <button className="link" data-testid="active-plan" onClick={planPickerSheet}>{t('New plan')}</button>
+      </div>}
       <div className="list" style={{ display: 'flex', flexDirection: 'column' }}>
         {WEEK_ORDER.map(d => {
           const r = S.routines.find(x => x.id === S.week[d])
           return <div key={d} className="item" onClick={() => dayAssignSheet(d)}>
-            <div className="grow"><div className="tt">{t(DAYN[d])}</div></div>
-            {r ? <span className="tag acc"><Icon name={glyphOf(r.emoji)} />{r.name}</span> : <span className="tag">{t('Rest')}</span>}
+            <div className="wkday tt">{t(DAYN[d])}</div>
+            <div className="grow wkroutine">{r ? <span className="tag acc" title={r.name}><Icon name={glyphOf(r.emoji)} /><span className="tag-t">{withoutDayPrefix(r.name, t(DAYN[d]))}</span></span> : <span className="tag">{t('Rest')}</span>}</div>
             <Icon name="chevronRight" className="chev" /></div>
         })}
       </div>
