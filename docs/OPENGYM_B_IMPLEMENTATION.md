@@ -217,7 +217,7 @@ variante o si se intenta un release de una variante de prueba. Los 6 casos verif
 | 0.8 | Snapshot saneado para agentes secundarios (`scripts/agent-snapshot.sh`) | ✅ detector probado con la config real plantada |
 **Puerta:** builds y guard ✅, 484 tests ✅, Supabase local ✅, Playwright smoke ✅, docs ✅. Cerrada 2026-12-01 (merge a `next`). La APK `.local` contra Supabase local se valida en Fase 1.1 (es donde se usa).
 
-### Fase 1 — Estabilidad y limpieza · 🟡 en curso
+### Fase 1 — Estabilidad y limpieza · ✅ (puerta pasada 2026-12-02; despliegue pendiente de OK)
 **Estado (2026-12-01):**
 - 1.1 Sync v2 ✅ en local (no desplegado): 530 Vitest, 30 tests de BD (`npm run test:db`), review de
   Codex procesada (11 hallazgos: 10 corregidos en `5a34b39b4`, el de sign-out ya estaba en `9405b2225`).
@@ -229,6 +229,23 @@ variante o si se intenta un release de una variante de prueba. Los 6 casos verif
 - 1.3 Admin ✅ (`0dce8190a`): lee `profiles` + `user_state` (política existente `state: admin read`), sin
   `/api/admin/*`; marca cuentas con app vieja (protocol 1). Arreglo: en la APK `user.admin` nunca se cargaba.
   `sync-push` v1 ya no escribe tablas normalizadas (respondía 500 siempre). `user_flags` → Fase 5.
+- 1.4 Legacy eliminado ✅ (`ccafe9949`): `api/`, `web/`, `website/`, Docker/Render/nginx, `lib/api.js`,
+  `lib/push.js`, passkeys, push web, heartbeat `/api/activity`, fallbacks de `useStore`, proxy `/api`.
+  Codex (snapshot saneado): sin referencias rotas ni cambios no buscados para Supabase/guest/demo.
+- 1.5 Código muerto ✅ (`0e7f52267`): `NumField`, shim `Stepper`, `TextArea`, `isTimed`, CSS `.t-*`
+  `.divider` `.grid2` `.bwin` `.ck`; un solo `fmtSec`, `todayISO` sobre `isoOf`, `WEEK_ORDER` en `format.js`.
+  `VAULT` no existía ya. Claves huérfanas de `es.js`: no se tocaron (inofensivas).
+- 1.6 Series ✅ (`d4bf8e009` + fixes de Codex en `b0bb4b498`): numeración W,1,2 en pantalla y CSV
+  (JSON: `set` numérico como antes + `label`); aviso "Falta(n) N serie(s) de trabajo · + Añadir serie"
+  (no cuenta inválidas); `countsForVolume` en effort, músculos (también carga planificada), Stats
+  (top set y RIR medio por ejercicio) e import (calentamientos importados siguen siendo calentamientos,
+  también al reimportar el CSV propio). Verificado en emulador `.local`.
+- 1.7 Ports ✅ (`b0bb4b498`): hold cronometrado se detiene al descartar/terminar/cambiar ejercicio
+  (antes seguía y escribía sobre un entreno inexistente; `e2e/timers.spec.js`); import: nombres Smith
+  y dos sesiones el mismo día (#505). "Quitar ejercicio" no existe en el fork → ese port no aplica.
+- **Puerta ✅** (2026-12-02): 544 Vitest, 10 e2e, build OK; Codex sin críticos; app OFFLINE con datos
+  reales: 51 entrenos cargados, rutina iniciada, 2 series, terminada (52), force-stop + reabrir → 52 y
+  `files/opengym-state.json` actualizado. Capturas en `_private-fixtures/screens/gate1-*`.
 - Despliegue a producción: **pendiente de OK** (orden: 005 → `sync-push` → APK del dueño).
 
 Tareas (dependencias entre paréntesis):
@@ -338,6 +355,8 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 | 2026-12-01 | Reglas legacy y de `rev/protocol` en un trigger de BD, no en la Edge Function | Valen para cualquier escritor, incluidas funciones ya desplegadas |
 | 2026-12-01 | `_sid` (id de la copia local) en vez de heurística "dispositivo vacío" | Borrar el último registro es un borrado real; reinstalar/importar nunca borra |
 | 2026-12-02 | Admin sin RPCs nuevas ni `user_flags` | La política RLS de lectura admin ya existía; las flags no hacen falta hasta MCP |
+| 2026-12-02 | Export JSON conserva `set` numérico y añade `label` | Formato `opengym_history: 1` sin romper consumidores |
+| 2026-12-02 | Merge de `phase/1-stability` a `next` sin desplegar | Puerta de Fase 1 pasada; producción espera OK del dueño |
 | 2026-12-01 | Variante `.local` vía `adb reverse` a 127.0.0.1 + network config solo en debug | 10.0.2.2 por http es contenido mixto dentro de la app https |
 
 ## 8. Pendientes del usuario 🔒
@@ -345,10 +364,9 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 4. Checkpoint de la Entrega 1.
 
 ## Handoff
-- **Rama de trabajo:** `phase/1-stability` (sale de `next`, que ya incluye Fase 0). `master` intacto.
-- **Último commit:** `0dce8190a` (Admin sobre `user_state`).
-- **Siguiente tarea:** Fase 1.4 eliminar legacy (grep + 2.ª opinión de Codex antes de borrar), luego 1.5–1.7
-  y la puerta de Fase 1 (app OFFLINE con datos reales).
+- **Rama de trabajo:** `next` (incluye Fases 0 y 1). Fase 2 en `phase/2-mobile-ui`. `master` intacto.
+- **Último commit Fase 1:** `b0bb4b498` + docs.
+- **Siguiente tarea:** Fase 2 (UI móvil) desde el punto 1 (Plan: `.tag`, test UI-01 marcado `test.fail`).
 - **APK `.local`:** `VARIANT=local bash frontend/scripts/android-test.sh`; sesión de prueba creando un
   usuario sintético en el stack local e inyectándola en `localStorage['sb-127-auth-token']` + reload
   (el login es solo Google).
