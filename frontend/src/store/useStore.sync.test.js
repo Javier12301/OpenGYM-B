@@ -22,7 +22,7 @@ vi.mock('../lib/supabase.js', () => ({
   supabaseSignOut: vi.fn(async () => { calls.push(['signout']) }),
 }))
 vi.mock('../lib/sync.js', () => ({ syncWithSupabase: vi.fn() }))
-vi.mock('../lib/db.js', () => ({ setDirty: vi.fn(async () => {}), saveBase: vi.fn(async (_u, b) => { calls.push(['saveBase', b.rev]) }), resetDB: vi.fn(async () => { calls.push(['resetDB']) }) }))
+vi.mock('../lib/db.js', () => ({ setDirty: vi.fn(async () => {}), saveBase: vi.fn(async (_u, b) => { calls.push(['saveBase', b.rev, JSON.parse(JSON.stringify(b))]) }), resetDB: vi.fn(async () => { calls.push(['resetDB']) }) }))
 vi.mock('./useUI.js', () => ({ useUI: { getState: () => ({ toast: m => calls.push(['toast', m]) }) } }))
 
 let useStore, sync
@@ -151,5 +151,21 @@ describe('boot with an account but no cloud session', () => {
     expect(st.syncIssue).toBe('auth')
     expect(st.user && st.user.id).toBe('u1')
     expect(st.S.workouts.map(w => w.id)).toEqual(['a'])
+  })
+})
+
+// Found on the owner's phone (2026-12-02): migratePlans adds `key` to routine exercises in place,
+// and the merged result shares those objects with the base. The saved base then differed from the
+// server, every cycle read the server as "edited there", deleted routines came back and the
+// device pushed in a loop.
+describe('the saved base is exactly what the server holds', () => {
+  it('normalising the applied state does not leak into the base', async () => {
+    const R = [{ id: 'r1', name: 'Push', ex: [{ id: '0025', sets: 3, reps: 8 }] }]
+    const server = { workouts: W('a'), routines: R }
+    sync.syncWithSupabase.mockResolvedValue({ ok: true, state: server, base: { rev: 3, state: server }, conflicts: [] })
+    await useStore.getState().pushState()
+    expect(useStore.getState().S.routines[0].ex[0].key).toBeTruthy()      // the app still gets its keys
+    const saved = calls.find(c => c[0] === 'saveBase')[2]
+    expect(saved.state.routines[0].ex[0].key).toBeUndefined()               // the base stays the server's
   })
 })
