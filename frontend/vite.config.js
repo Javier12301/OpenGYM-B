@@ -1,7 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
-const backend = process.env.API_TARGET || 'http://127.0.0.1:3000'
 const media = process.env.MEDIA_TARGET || 'http://127.0.0.1:8888'
 
 // Which app a build is for. The Android project refuses to package web assets whose variant
@@ -50,7 +49,6 @@ export default defineConfig(({ mode }) => {
     base: './',
     server: {
       proxy: {
-        '/api': { target: backend, changeOrigin: true },
         '/img': { target: media, changeOrigin: true },
         '/gif': { target: media, changeOrigin: true }
       }

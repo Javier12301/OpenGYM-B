@@ -23,7 +23,6 @@ vi.mock('../lib/supabase.js', () => ({
 }))
 vi.mock('../lib/sync.js', () => ({ syncWithSupabase: vi.fn() }))
 vi.mock('../lib/db.js', () => ({ setDirty: vi.fn(async () => {}), saveBase: vi.fn(async (_u, b) => { calls.push(['saveBase', b.rev]) }), resetDB: vi.fn(async () => { calls.push(['resetDB']) }) }))
-vi.mock('../lib/api.js', () => ({ api: vi.fn() }))
 vi.mock('./useUI.js', () => ({ useUI: { getState: () => ({ toast: m => calls.push(['toast', m]) }) } }))
 
 let useStore, sync

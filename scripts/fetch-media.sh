@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manually download the exercise images (JPG) and animations (GIF) into ./media.
-# You normally DON'T need this — `docker compose up` fetches them automatically.
+# Optional: the app loads media from the jsDelivr CDN; this downloads a local copy.
 # Source: hasaneyldrm/exercises-dataset (CC).
 set -euo pipefail
 cd "$(dirname "$0")/.."

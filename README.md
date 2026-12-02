@@ -14,22 +14,14 @@
 
 ---
 
-## Dos modos de despliegue
+## Cómo se despliega
 
-El proyecto soporta **dos arquitecturas** y elige una u otra en tiempo de ejecución según
-haya o no variables de Supabase configuradas. No hace falta tocar código para cambiar.
+La app guarda todo en el dispositivo y, si inicias sesión con Google, lo sincroniza con
+**Supabase** (PostgreSQL + RLS + Edge Functions). Sin las variables de Supabase arranca igual y
+funciona 100% local ("continuar sin cuenta"). Guía: [docs/SERVERLESS_GUIDE.md](docs/SERVERLESS_GUIDE.md).
 
-|                 | **Serverless (Supabase)**                     | **Self-hosted (Docker)**              |
-| --------------- | --------------------------------------------------- | ------------------------------------------- |
-| Costo           | $0 (tiers gratuitos)                                | El de tu servidor                           |
-| Base de datos   | PostgreSQL 15 + RLS                                 | `data/db.json` en disco                   |
-| Autenticación  | Google OAuth (PKCE)                                 | Passkeys / WebAuthn                         |
-| Sincronización | Entre dispositivos                                  | Un solo servidor                            |
-| Se activa con   | `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`  | Sin esas variables                          |
-| Guía           | [docs/SERVERLESS_GUIDE.md](docs/SERVERLESS_GUIDE.md) | [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) |
-
-Sin ninguna variable configurada la app **arranca igual** y funciona 100% local: es el
-modo "continuar sin cuenta". Nada se rompe por no configurar la nube.
+El backend Node con passkeys del proyecto original (Docker/Render) se quitó en 2026-12: esta
+versión no lo usaba.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
@@ -57,7 +49,9 @@ modo "continuar sin cuenta". Nada se rompe por no configurar la nube.
 cd frontend
 npm install
 npm run dev          # http://localhost:5173
-npm test             # 200 tests
+npm test             # tests unitarios (Vitest)
+npm run test:e2e     # Playwright
+npm run test:db      # Supabase local: supabase start + supabase functions serve
 ```
 
 Sin `.env.local` arranca en modo local puro. Para probar la nube, creá
@@ -109,14 +103,18 @@ está en [docs/SERVERLESS_GUIDE.md](docs/SERVERLESS_GUIDE.md).
 La app es **offline-first**: todo se guarda primero en el dispositivo y sigue funcionando
 sin conexión. La nube es opcional y se activa al iniciar sesión.
 
-- El **push** envía las tablas normalizadas (que alimentan el panel administrativo) más un
-  snapshot completo del estado en `user_state.state_json`.
-- El **pull** lee ese snapshot.
-- El conflicto se resuelve por **Last-Write-Wins sobre el estado completo**: el último
-  dispositivo que sincroniza gana. Es la elección correcta para una cuenta personal con
-  uno o dos dispositivos; **no** está pensada para edición concurrente en paralelo.
-- El entrenamiento en curso (`S.active`) es estrictamente local: nunca se sube ni se
-  sobrescribe.
+- Todo el estado viaja como un documento en `user_state.state_json`.
+- **Sync v2** (`migrations/005_sync_v2.sql`, `frontend/src/lib/sync-engine.js`): cada escritura
+  lleva la revisión que el dispositivo vio por última vez y el servidor la acepta solo si nadie
+  escribió entretanto (compare-and-set). Si hubo otra escritura, el dispositivo combina los
+  cambios registro por registro contra el último estado acordado: no se pierde nada y no
+  importa la hora del teléfono. Si los dos lados editaron lo mismo, gana el dispositivo y la
+  otra versión se guarda aparte.
+- Las APKs viejas (sync v1, último en escribir gana) siguen funcionando hasta que la cuenta usa
+  la app nueva; desde ahí el servidor las rechaza sin pisar datos.
+- El entrenamiento en curso (`S.active`) es estrictamente local.
+- Al cerrar sesión se intenta subir lo pendiente; si no se puede, la app avisa, y siempre guarda
+  una copia automática antes de vaciar el dispositivo.
 
 ---
 

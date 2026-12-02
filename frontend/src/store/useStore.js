@@ -1,6 +1,4 @@
 import { create } from 'zustand'
-import { api } from '../lib/api.js'
-import { localTZ } from '../lib/format.js'
 import { registerCustom } from '../lib/exercises.js'
 import { DEMO, DEMO_SEEDED } from '../lib/demo.js'
 import { MOBILE, nativeLoad, nativeSave, syncReminder, saveSignOutBackup } from '../lib/mobile.js'
@@ -183,14 +181,7 @@ export const useStore = create((set, get) => {
       if (supabaseConfigured) {
         try { return await runSync() } catch (e) { console.error('[sync]', e); return { error: e.message } }
       }
-
-      // Legacy Node.js API fallback
-      try {
-        await api('/api/data', { method: 'PUT', body: JSON.stringify({ state: get().S }) })
-        localStorage.removeItem('gym_dirty')
-      } catch (e) {
-        localStorage.setItem('gym_dirty', '1')
-      }
+      return null
     },
 
     async pullState() {
@@ -200,21 +191,7 @@ export const useStore = create((set, get) => {
       if (supabaseConfigured) {
         try { return await runSync() } catch (e) { console.error('[sync]', e); return { error: e.message } }
       }
-
-      // Legacy Node.js API fallback
-      try {
-        const { state } = await api('/api/data')
-        const S = get().S
-        const dirty = localStorage.getItem('gym_dirty') === '1'
-        if (state && (!hasData(S) || ((state._ts || 0) >= (S._ts || 0) && !dirty))) {
-          const active = S.active
-          const next = Object.assign(clone(DEF), state)
-          if (active) next.active = active
-          persist(next, false)
-        } else if (hasData(S)) {
-          await get().pushState()
-        }
-      } catch (e) { /* offline — keep local */ }
+      return null
     },
 
     // Sync before signing out and report whether anything would stay behind unsynced.
@@ -234,21 +211,13 @@ export const useStore = create((set, get) => {
     // everything is saved regardless, so even a forced sign-out is recoverable.
     async signOut() {
       await saveSignOutBackup(get().S)
-      if (supabaseConfigured) {
-        await supabaseSignOut().catch(() => {})
-      } else {
-        try { await api('/api/logout', { method: 'POST', body: '{}' }) } catch (e) { /* */ }
-      }
+      if (supabaseConfigured) await supabaseSignOut().catch(() => {})
       clearLocalSession()
     },
 
     async signOutAll() {
       await saveSignOutBackup(get().S)
-      if (supabaseConfigured) {
-        await supabaseSignOut().catch(() => {})
-      } else {
-        await api('/api/logout/all', { method: 'POST', body: '{}' })
-      }
+      if (supabaseConfigured) await supabaseSignOut().catch(() => {})
       clearLocalSession()
     },
 
@@ -342,18 +311,7 @@ export const useStore = create((set, get) => {
         return
       }
 
-      // 4. Legacy Node.js API boot
-      try {
-        const me = await api('/api/me')
-        get().setUser(me.user)
-        await get().pullState()
-        const tz = localTZ()
-        if (get().S.reminder?.on && get().S.reminder.tz !== tz) {
-          get().update(s => { s.reminder = { ...s.reminder, tz } })
-        }
-      } catch (e) {
-        if (e.status === 401) get().setUser(null)
-      }
+      // 4. Browser without Supabase: local-only, the sign-in screen offers guest mode.
       set({ ready: true })
     }
   }
