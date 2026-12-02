@@ -405,7 +405,13 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
   (authExpired silencioso, Ajustes decía "activa"). Fix `8c1375acc`: aviso + "Volver a iniciar sesión".
   Primera sync simulada con datos reales (marca `dirty`=1 → gana el teléfono): 74 entrenos, 0 pérdidas,
   4 rutinas "(conflicto)" = versiones viejas del servidor.
-- **Siguiente tarea:** el dueño inicia sesión de nuevo en el teléfono → verificar en servidor
+- **Re-login 2026-12-02 01:26:** se usó "Cerrar sesión" (respaldo automático `files/backups/
+  opengym-signout-backup-*.json`, 74 entrenos) y al entrar el teléfono adoptó el estado viejo del
+  servidor (51). Restaurado colocando ese respaldo con el `_sid` actual en `files/opengym-state.json`
+  (simulado antes con la base real: 0 pérdidas). Resultado: servidor `rev=1, protocol=2`, 74 entrenos,
+  12 rutinas (4 "(conflicto)" = versiones de septiembre, fuera de la semana). **Pendiente:** al iniciar
+  sesión tras un cierre con respaldo, ofrecer restaurarlo (hoy solo es manual).
+- **Siguiente tarea (hecho el re-login):** el dueño inicia sesión de nuevo en el teléfono → verificar en servidor
   `rev>0, protocol=2`, 74 entrenos. Validar unos días; luego merge `next`→`master` (OK) y Entrega 2
   (Fase 3). Fase 7: el teléfono usa firma **debug**; pasar a firma release exige reinstalar (pérdida de
   datos locales) → planificar con export/import antes.
