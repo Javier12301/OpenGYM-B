@@ -10,12 +10,12 @@ import { exOr } from '../lib/exercises.js'
 import { exLine } from '../lib/history.js'
 import { activePlan } from '../lib/plans.js'
 import { t } from '../lib/i18n.js'
-import { DAYN, DAYS, exCount } from '../lib/format.js'
+import { DAYN, DAYS, exCount, WEEK_ORDER } from '../lib/format.js'
 import { glyphOf } from '../lib/glyphs.js'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, Segmented, Switch, Row, TextField } from '../components/ui.jsx'
 import RoutineEditor from '../components/RoutineEditor.jsx'
-import DayChips, { WEEK_ORDER } from '../components/DayChips.jsx'
+import DayChips from '../components/DayChips.jsx'
 
 // Where to go once the draft is gone. An edit returns to its routine; the redirect below runs in
 // the same render that clears the draft, so it is the one that has to know.

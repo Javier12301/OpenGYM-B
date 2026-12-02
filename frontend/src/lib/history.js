@@ -18,7 +18,6 @@ export function modeOf(cfg) {
   if (m === 'reps' || m === 'time' || m === 'cardio') return m
   return isCardio(cfg && cfg.id) ? 'cardio' : 'reps'
 }
-export const isTimed = cfg => modeOf(cfg) === 'time'
 
 // Two flags that ride on top of a mode rather than making new ones (issues #31/#32), because
 // "bodyweight" and "per side" are true of a rep set and of a timed hold alike:

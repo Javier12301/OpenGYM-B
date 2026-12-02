@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { modeOf, isTimed, fmtSec, setLabel, defaultConfig, buildSets, exLine, workoutVolume, effortOf, stepEffort, capEffort, isBw, isPerSide, sideReps, repStep } from './history.js'
+import { modeOf, fmtSec, setLabel, defaultConfig, buildSets, exLine, workoutVolume, effortOf, stepEffort, capEffort, isBw, isPerSide, sideReps, repStep } from './history.js'
 import { EXDB } from './exercises.js'
 
 // Real ids out of the shipped catalogue, so the body-part fallback is exercised for real.
@@ -30,10 +30,6 @@ describe('modeOf', () => {
     expect(modeOf({ id: CARDIO, mode: '' })).toBe('cardio')
   })
 
-  it('exposes the timed check', () => {
-    expect(isTimed({ id: LIFT, mode: 'time' })).toBe(true)
-    expect(isTimed({ id: LIFT })).toBe(false)
-  })
 })
 
 describe('fmtSec', () => {
