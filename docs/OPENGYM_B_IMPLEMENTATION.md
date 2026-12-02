@@ -411,6 +411,11 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
   (simulado antes con la base real: 0 pérdidas). Resultado: servidor `rev=1, protocol=2`, 74 entrenos,
   12 rutinas (4 "(conflicto)" = versiones de septiembre, fuera de la semana). **Pendiente:** al iniciar
   sesión tras un cierre con respaldo, ofrecer restaurarlo (hoy solo es manual).
+- **Bug en producción (corregido `fb19dde3a`):** la base guardada compartía objetos con el estado
+  aplicado y `migratePlans` le añadía `key` → base ≠ servidor → cada ciclo veía "editado allá",
+  restauraba rutinas borradas y subía en bucle (rev 1→9 en minutos). Ahora el store clona base y
+  resultado. Verificado en el teléfono: estable (rev 10 sin cambios al forzar sync), 4 copias
+  "(conflicto)" borradas por la UI → servidor rev 14, 8 rutinas, 74 entrenos.
 - **Siguiente tarea (hecho el re-login):** el dueño inicia sesión de nuevo en el teléfono → verificar en servidor
   `rev>0, protocol=2`, 74 entrenos. Validar unos días; luego merge `next`→`master` (OK) y Entrega 2
   (Fase 3). Fase 7: el teléfono usa firma **debug**; pasar a firma release exige reinstalar (pérdida de
