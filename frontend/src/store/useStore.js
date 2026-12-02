@@ -262,6 +262,9 @@ export const useStore = create((set, get) => {
                   get().setUser({ ...get().user, name: data.name || u.name, admin: data.role === 'admin' })
                 }, () => {})
             }
+            // An account without a cloud session (expired or lost): say so instead of showing
+            // "sync active" while every push is refused. Local data is untouched.
+            else if (get().user) set({ syncIssue: 'auth' })
           } catch (e) {
             console.warn('[boot] Supabase session check:', e)
           }

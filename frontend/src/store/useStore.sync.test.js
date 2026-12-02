@@ -141,3 +141,15 @@ describe('safe sign-out (LOSS PATH 3)', () => {
     expect(useStore.getState().user).toBe(null)
   })
 })
+
+// Found on the owner's phone (2026-12-02): an account kept in gym_user with no cloud session
+// showed "sync active" for months while nothing was pushed.
+describe('boot with an account but no cloud session', () => {
+  it('marks the session as expired and keeps the data and the account', async () => {
+    await useStore.getState().boot()
+    const st = useStore.getState()
+    expect(st.syncIssue).toBe('auth')
+    expect(st.user && st.user.id).toBe('u1')
+    expect(st.S.workouts.map(w => w.id)).toEqual(['a'])
+  })
+})
