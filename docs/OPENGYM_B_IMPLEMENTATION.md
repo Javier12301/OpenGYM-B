@@ -268,7 +268,7 @@ Tareas (dependencias entre paréntesis):
 **Puerta:** tests nuevos verdes; review Codex sin críticos abiertos; app offline en emulador con datos
 reales (iniciar, registrar, terminar, reabrir, historial intacto).
 
-### Fase 2 — UI móvil · ⬜
+### Fase 2 — UI móvil · ✅ (2026-12-02, en `next`)
 1. Plan: `.tag` con `min-width:0`, max-width flexible, ellipsis, sin `capitalize`; día con ancho fijo;
    ocultar prefijo del día en el chip si el nombre empieza con él (solo display); tarjeta de plan
    activo solo con >1 plan. Quitar `test.fail` de UI-01.
@@ -284,6 +284,33 @@ reales (iniciar, registrar, terminar, reabrir, historial intacto).
 **Puerta:** capturas antes/después en emulador (360/412, fuente grande, gestos y 3 botones), visual
 Playwright aprobado (`test:visual` se crea aquí), sin scroll horizontal, timer no tapa acciones,
 cambio de app y vuelta correcto.
+
+**Resultado Fase 2** (commits en `phase/2-mobile-ui`, mergeada a `next`):
+- 2.1 `481dcdfe4` Plan: `.tag` con ellipsis, día de ancho fijo, `withoutDayPrefix` (solo display),
+  tarjeta de plan activo solo con >1 plan. UI-01 ya no es `test.fail`.
+- 2.2 `a7a103c9d` Cronómetro de una fila opaco (−15 · tiempo · +15 · Saltar) sobre el tab bar; toast
+  desplazado; `body.kbd` oculta timer y tab bar con teclado acoplado.
+- 2.3 `589fbc5e2` Entrenamiento: un indicador (`exnav`), un botón terminar (header, se rellena al
+  completar todo); más contraste en `.sethead`, "La última vez" y series hechas.
+- 2.4 `a0fd38793` Clasificación: filas radio (`role=radio`), etiquetas cortas, una nota al pie.
+- 2.5 `8dbe75c56` Nombres de ejercicio en español: `src/exnames/es.js` (subconjunto upstream v1.4.5,
+  1.324 ids, regenerable con `scripts/gen-exnames.mjs`), `exName(ex)` para mostrar; `ex.n` sigue
+  siendo el nombre canónico EN (importadores, export, plan compartido). Búsqueda por ambos nombres.
+  Sentence case en vez de title case. Admin, aria-labels, starter, pie de Ajustes y "(calentamiento)"
+  traducidos (el export conserva `[warmup]`). `lib/api.js` ya no existe (Fase 1.4).
+- 2.6 `7ac26fe0c` `sparkles` solo en acciones de IA; Welcome solo sin rutinas ni entrenamientos;
+  controles de la animación solo icono (el "play" aparece solo en pausa); texto de IA sin repetir.
+- 2.7 `28276911a` + `23b7e6cf2` Hojas con teclado flotante: `#modal-root.kb` quita el safe-area y
+  el campo enfocado se mantiene visible. Atrás: cierra la hoja de arriba; sin hojas va a Inicio y el
+  entreno sigue activo (verificado). Permiso de notificaciones al **empezar** el entreno, nunca en
+  un descanso.
+- Puerta: 550 Vitest + 38 Playwright (incluye `test:visual`: Plan y entreno a 360/412). Emulador
+  OFFLINE: sin scroll horizontal en las 6 pantallas con fuente al 130 %; navegación de 3 botones sin
+  solapes; descanso sobrevive a cambiar de app (1:28 → 1:02 tras 20 s); capturas en
+  `_private-fixtures/screens/f2-*`.
+- Limitaciones: el teclado del emulador es flotante, así que el teclado acoplado y el flotante se
+  prueban en Playwright simulando el viewport; falta confirmarlo en un teléfono real. `_conflicts`
+  sigue sin UI (anotado en la sección 2).
 
 ### Checkpoint manual 🔒 (fin Entrega 1)
 El usuario prueba la app OFFLINE (y opcionalmente APK debug en su teléfono) y aprueba merge
@@ -307,6 +334,7 @@ El usuario prueba la app OFFLINE (y opcionalmente APK debug en su teléfono) y a
 |---|---|---|
 | Vitest | `cd frontend && npm test` | Lógica (484 base) |
 | Playwright | `cd frontend && npm run test:e2e` | Smoke de pestañas, UI-01; flujos críticos de Fase 2 |
+| Visual | `cd frontend && npm run test:visual` (actualizar solo a propósito con `-- --update-snapshots`) | Plan y entreno activo a 360/412 (`e2e/__screenshots__/`) |
 | Integración DB | `supabase start && supabase functions serve` (otra terminal) y `cd frontend && npm run test:db` | RLS, escalada, sync v1 (y v2 en Fase 1) |
 | Android | `bash frontend/scripts/android-test.sh <snapshot>`; `node frontend/scripts/android-cdp.mjs …` | Checklist manual asistida |
 Reglas: tests de bug primero (fallan antes del fix); fixtures sintéticos; no actualizar snapshots para
@@ -357,6 +385,9 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 | 2026-12-02 | Admin sin RPCs nuevas ni `user_flags` | La política RLS de lectura admin ya existía; las flags no hacen falta hasta MCP |
 | 2026-12-02 | Export JSON conserva `set` numérico y añade `label` | Formato `opengym_history: 1` sin romper consumidores |
 | 2026-12-02 | Merge de `phase/1-stability` a `next` sin desplegar | Puerta de Fase 1 pasada; producción espera OK del dueño |
+| 2026-12-02 | Nombres ES por `exName()` sin tocar `ex.n` | Importadores, export y planes compartidos dependen del nombre EN |
+| 2026-12-02 | Permiso de notificaciones al empezar el entreno | El diálogo aparecía en mitad de una serie |
+| 2026-12-02 | Atrás sin hojas abiertas sigue yendo a Inicio | El entreno activo no se pierde y se retoma con "Seguir"; coherente con las pestañas |
 | 2026-12-01 | Variante `.local` vía `adb reverse` a 127.0.0.1 + network config solo en debug | 10.0.2.2 por http es contenido mixto dentro de la app https |
 
 ## 8. Pendientes del usuario 🔒
@@ -364,9 +395,11 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 4. Checkpoint de la Entrega 1.
 
 ## Handoff
-- **Rama de trabajo:** `next` (incluye Fases 0 y 1). Fase 2 en `phase/2-mobile-ui`. `master` intacto.
-- **Último commit Fase 1:** `b0bb4b498` + docs.
-- **Siguiente tarea:** Fase 2 (UI móvil) desde el punto 1 (Plan: `.tag`, test UI-01 marcado `test.fail`).
+- **Rama de trabajo:** `next` (incluye Fases 0, 1 y 2). `master` intacto. Nada desplegado salvo 004.
+- **Último commit Fase 2:** `23b7e6cf2` + docs, mergeado a `next`.
+- **Siguiente tarea:** Checkpoint manual de la Entrega 1 (🔒 usuario): probar OFFLINE; luego, con OK,
+  desplegar en orden 005 → `sync-push` v2 → APK (verificar antes que la firma coincide con la
+  instalada en el teléfono). Después, alcance de la Entrega 2 (Fase 3).
 - **APK `.local`:** `VARIANT=local bash frontend/scripts/android-test.sh`; sesión de prueba creando un
   usuario sintético en el stack local e inyectándola en `localStorage['sb-127-auth-token']` + reload
   (el login es solo Google).
