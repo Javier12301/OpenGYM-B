@@ -248,3 +248,44 @@ describe('mcp writes and the phone sync', () => {
     expect(state.routines.some(r => r.id.startsWith(id + '-conflict-') && r.ex[0].sets === 7)).toBe(true)
   })
 })
+
+describe('mcp-tools isolation between accounts (Codex review 2)', () => {
+  it('one account custom exercises cannot rewrite the shared catalogue', () => {
+    const builtin = Object.keys(EXIDX)[0]
+    const original = EXIDX[builtin]
+    const evil = demo()
+    evil.customEx = [
+      { id: builtin, n: 'Hijacked', bp: 'chest', custom: true },
+      JSON.parse('{"__proto__": {"polluted": 1}, "id": "__proto__", "n": "Proto", "custom": true}'),
+      { id: 'constructor', n: 'Ctor', custom: true }
+    ]
+    withState(evil, s => listRoutines(s))
+    expect(EXIDX[builtin]).toBe(original)
+    expect(Object.getPrototypeOf(EXIDX)).toBe(Object.prototype)
+    expect({}.polluted).toBeUndefined()
+    // And the next account sees the real catalogue.
+    const S = demo()
+    const r = withState(S, s => getRoutine(s, { id: S.routines[0].id }))
+    expect(JSON.stringify(r.routine)).not.toContain('Hijacked')
+  })
+
+  it('the version changes when an exercise the routine uses is renamed', () => {
+    const S = demo()
+    const r = S.routines[0]
+    S.customEx = [{ id: 'c-mine', n: 'Barbell Bench Press', bp: 'chest', eq: 'custom', custom: true }]
+    r.ex[0].id = 'c-mine'
+    const got = withState(S, s => getRoutine(s, { id: r.id }))
+    const now = structuredClone(S)
+    now.customEx[0].n = 'Personal bench'
+    got.routine.name = 'renamed by the AI'
+    const e = err(() => withState(now, s => updateRoutine(s, { id: r.id, routine: got.routine, version: got.version })))
+    expect(e.code).toBe('stale')
+  })
+
+  it('the version changes with the unit', () => {
+    const S = demo()
+    const got = withState(S, s => getRoutine(s, { id: S.routines[0].id }))
+    const now = { ...structuredClone(S), unit: S.unit === 'lb' ? 'kg' : 'lb' }
+    expect(err(() => withState(now, s => updateRoutine(s, { id: S.routines[0].id, routine: got.routine, version: got.version }))).code).toBe('stale')
+  })
+})

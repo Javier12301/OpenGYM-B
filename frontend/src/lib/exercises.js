@@ -17,11 +17,18 @@ export function equipmentOf(list) {
 
 // Custom (user-created) exercises live in synced state S.customEx (issue #11) and are
 // merged into the id index here so every EXIDX[id] lookup keeps working unchanged.
+// Only ids that name nothing yet: a custom entry may never replace a built-in exercise (which
+// cleanup would then delete for good) or an Object property such as "__proto__". The MCP server
+// registers one account after another in the same process, so this is a boundary between users.
+const BUILTIN = new Set(EXDB.map(e => e.id))
+const usableCustom = e => e && typeof e === 'object' && typeof e.id === 'string' && e.id !== '' &&
+  !BUILTIN.has(e.id) && !(e.id in Object.prototype) && e.id !== '__proto__'
 let customIds = []
 export function registerCustom(list) {
   customIds.forEach(id => delete EXIDX[id])
-  customIds = (list || []).map(e => e.id)
-  ;(list || []).forEach(e => { EXIDX[e.id] = e })
+  const ok = (Array.isArray(list) ? list : []).filter(usableCustom)
+  customIds = ok.map(e => e.id)
+  ok.forEach(e => { Object.defineProperty(EXIDX, e.id, { value: e, writable: true, enumerable: true, configurable: true }) })
 }
 // Full searchable catalogue — customs first so your own exercises are easy to find.
 // A custom exercise merged into another (lib/exercise-merge.js) stays in EXIDX, so anything

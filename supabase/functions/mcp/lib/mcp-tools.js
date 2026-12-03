@@ -25926,12 +25926,20 @@ function equipmentOf(list) {
 	});
 	return Object.keys(c).sort((a, b) => c[b] - c[a] || (a < b ? -1 : 1));
 }
+var BUILTIN = new Set(EXDB.map((e) => e.id));
+var usableCustom = (e) => e && typeof e === "object" && typeof e.id === "string" && e.id !== "" && !BUILTIN.has(e.id) && !(e.id in Object.prototype) && e.id !== "__proto__";
 var customIds = [];
 function registerCustom(list) {
 	customIds.forEach((id) => delete EXIDX[id]);
-	customIds = (list || []).map((e) => e.id);
-	(list || []).forEach((e) => {
-		EXIDX[e.id] = e;
+	const ok = (Array.isArray(list) ? list : []).filter(usableCustom);
+	customIds = ok.map((e) => e.id);
+	ok.forEach((e) => {
+		Object.defineProperty(EXIDX, e.id, {
+			value: e,
+			writable: true,
+			enumerable: true,
+			configurable: true
+		});
 	});
 }
 var allExercises = (st) => [...(st.customEx || []).filter((e) => !e.merged), ...EXDB];
@@ -28435,8 +28443,14 @@ function listRoutines(S) {
 	})) };
 }
 /** Short fingerprint of a routine as stored: get_routine hands it out, update_routine checks it. */
-function routineVersion(r) {
-	const str = canon(r);
+function routineVersion(S, r) {
+	const ids = new Set((r.ex || []).flatMap((e) => [e.id, ...e.alternatives || []]));
+	const own = (S.customEx || []).filter((c) => c && ids.has(c.id));
+	const str = canon({
+		r,
+		unit: S.unit || "kg",
+		own
+	});
 	let h = 2166136261;
 	for (let i = 0; i < str.length; i++) {
 		h ^= str.charCodeAt(i);
@@ -28449,7 +28463,7 @@ function getRoutine(S, { id } = {}) {
 	if (!r) throw new ToolError("unknown_routine", `No routine with id "${clip(id)}". Call list_routines for the ids.`);
 	return {
 		id: r.id,
-		version: routineVersion(r),
+		version: routineVersion(S, r),
 		folder: r.group || null,
 		routine: routineToLlm(r, S.unit || "kg")
 	};
@@ -28557,7 +28571,7 @@ function createRoutines(S, { routines: input, planName } = {}) {
 function updateRoutine(S, { id, routine: input, version } = {}) {
 	const target = (S.routines || []).find((r) => r.id === id);
 	if (!target) throw new ToolError("unknown_routine", `No routine with id "${clip(id)}". Call list_routines for the ids.`);
-	if (version !== routineVersion(target)) throw new ToolError("stale", "This routine changed since get_routine (or no version was sent). Call get_routine again, reapply your edit to what it returns, and send its version.");
+	if (version !== routineVersion(S, target)) throw new ToolError("stale", "This routine changed since get_routine (or no version was sent). Call get_routine again, reapply your edit to what it returns, and send its version.");
 	const data = checkInput(input);
 	if (data.routines.length !== 1) throw new ToolError("bad_format", "Send exactly one routine in \"routines\".");
 	const before = snapshot(target);

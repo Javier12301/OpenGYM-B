@@ -495,8 +495,8 @@ dueño mediante una flag.
   - Ninguna tool borra entrenos ni toca el entreno activo.
 
 **Verificación (local)**
-- **Tests:** 647 Vitest (23 de `mcp-tools` y el test de bundle) y 51 en `supabase/tests`. De estos,
-  20 son del MCP: flujo OAuth real (DCR → authorize → consentimiento → token), denegar, flag
+- **Tests:** 650 Vitest (26 de `mcp-tools` y el test de bundle) y 53 en `supabase/tests`. De estos,
+  22 son del MCP: flujo OAuth real (DCR → authorize → consentimiento → token), denegar, flag
   apagada (403 y la BD también rechaza), aislamiento entre usuarios, CAS con carrera y con `rev`
   viejo, undo, rechazo de escrituras directas, APK v1, flag apagada que corta un token ya emitido,
   y uno por cada hallazgo de Codex (abajo).
@@ -512,8 +512,22 @@ dueño mediante una flag.
      solo `mcp_write` escribe el log.
   6. `update_routine` con una copia vieja pisaba en silencio una edición del teléfono →
      `version` obligatoria.
-- **Ciclo `down` → `up`** aplicado en local: `down` deja `push_state` igual que en 005; tras `up`, todo
-  verde.
+- **Segunda review de Codex** (sobre los arreglos): los 6 se sostienen. Encontró 4 más, arreglados
+  con tests que fallaban antes:
+  1. P1: el catálogo de ejercicios del servidor es compartido entre cuentas, y un ejercicio propio
+     con id de uno del catálogo (o `__proto__`) lo pisaba para el siguiente usuario →
+     `registerCustom` ignora ids existentes o reservados.
+  2. P1: el `down` dejaba a un token OAuth ya emitido como una sesión completa de la app → ahora
+     el `down` saca el MCP pero deja a los tokens OAuth sin acceso. Hay un paso de remoción total,
+     comentado, para cuando el OAuth server esté apagado y los tokens hayan vencido.
+  3. P1: la `version` no cubría el nombre de un ejercicio propio, y un renombrado en el teléfono
+     hacía que la copia vieja resolviera a otro ejercicio → la versión incluye la unidad y los
+     ejercicios propios que usa la rutina.
+  4. P2: un entreno registrado entre la lectura y la escritura del MCP daba error en vez de un
+     conflicto reintentable, y un replay podía fallar → `mcp_write` responde primero al replay,
+     después bloquea la fila y compara `rev`, y recién al final revisa los entrenos.
+- **Ciclo `down` → `up`** en local, dos veces: con el `down` aplicado, un token OAuth emitido antes
+  no lee ni escribe nada y la app sigue sincronizando; tras `up`, todo verde.
 - **Navegador** (Playwright sobre la página de consentimiento): login → Permitir → `claude.ai/…?code`
   → token del usuario con refresh. Con un `redirect_uri` ajeno aparece la advertencia.
   Capturas: `_private-fixtures/screens/consent-*`.
@@ -543,10 +557,11 @@ dueño mediante una flag.
 
 **Rollback**
 - Cortar el acceso: `mcp_enabled = false` (efecto inmediato, también para tokens ya emitidos).
+- Migración: `down/006_mcp.down.sql` deja a los tokens OAuth sin ningún acceso. La remoción total va
+  comentada al final del script y solo se hace con el OAuth server apagado y los tokens vencidos.
 - Función: borrarla o volver a la versión anterior.
 - OAuth: desactivar el OAuth server o DCR (no afecta el login de la app).
 - Datos: `undo_change`, o el `before` de `mcp_changes`, o el respaldo.
-- Migración: `down/006_mcp.down.sql`.
 - No hace falta una APK nueva.
 
 **Limitaciones**

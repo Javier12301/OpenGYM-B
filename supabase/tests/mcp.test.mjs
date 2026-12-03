@@ -356,3 +356,33 @@ test('update_routine on a stale read is refused and the phone edit survives', as
   assert.equal(up.data.error, 'stale', JSON.stringify(up.data))
   assert.equal((await serverState(u)).state_json.routines.find(r => r.id === id).ex[0].sets, 9)
 })
+
+// ── Codex review 2 ────────────────────────────────────────────────────────────
+
+test('a workout logged between the MCP read and its write is a conflict to retry, not an error', async () => {
+  const { u, token } = await setup('racewk')
+  const before = await serverState(u)
+  const phone = structuredClone(before.state_json)
+  phone.workouts.push({ id: 'w-phone-' + Date.now(), d: '2099-03-03', entries: [] })
+  assert.equal((await push(u.token, u.id, phone, before.rev)).body.status, 'ok')
+  const w = await rest(token, 'rpc/mcp_write', {
+    method: 'POST', body: { p_secret: SECRET, p_state: before.state_json, p_base_rev: before.rev, p_request_id: randomUUID(), p_tool: 'x' }
+  })
+  assert.equal(w.status, 200, JSON.stringify(w.body))
+  assert.equal(w.body.status, 'conflict')
+})
+
+test('replaying an applied MCP write after a new workout still answers ok', async () => {
+  const { u, token } = await setup('replay')
+  const cur = await serverState(u)
+  const requestId = randomUUID()
+  const body = { p_secret: SECRET, p_state: { ...cur.state_json, unit: 'lb' }, p_base_rev: cur.rev, p_request_id: requestId, p_tool: 'x' }
+  assert.equal((await rest(token, 'rpc/mcp_write', { method: 'POST', body })).body.status, 'ok')
+  const now = await serverState(u)
+  const phone = structuredClone(now.state_json)
+  phone.workouts.push({ id: 'w-later-' + Date.now(), d: '2099-04-04', entries: [] })
+  assert.equal((await push(u.token, u.id, phone, now.rev)).body.status, 'ok')
+  const again = await rest(token, 'rpc/mcp_write', { method: 'POST', body })
+  assert.equal(again.body.status, 'ok', JSON.stringify(again.body))
+  assert.equal(again.body.replayed, true)
+})

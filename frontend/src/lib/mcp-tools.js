@@ -184,8 +184,12 @@ export function listRoutines(S) {
 }
 
 /** Short fingerprint of a routine as stored: get_routine hands it out, update_routine checks it. */
-export function routineVersion(r) {
-  const str = canon(r)
+export function routineVersion(S, r) {
+  // The routine as stored, plus what its exercise names depend on: the unit, and the user's own
+  // exercises it points at (renaming one changes what a name in the document resolves to).
+  const ids = new Set((r.ex || []).flatMap(e => [e.id, ...(e.alternatives || [])]))
+  const own = (S.customEx || []).filter(c => c && ids.has(c.id))
+  const str = canon({ r, unit: S.unit || 'kg', own })
   let h = 0x811c9dc5
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) }
   return (h >>> 0).toString(36) + '.' + str.length.toString(36)
@@ -194,7 +198,7 @@ export function routineVersion(r) {
 export function getRoutine(S, { id } = {}) {
   const r = (S.routines || []).find(x => x.id === id)
   if (!r) throw new ToolError('unknown_routine', `No routine with id "${clip(id)}". Call list_routines for the ids.`)
-  return { id: r.id, version: routineVersion(r), folder: r.group || null, routine: routineToLlm(r, S.unit || 'kg') }
+  return { id: r.id, version: routineVersion(S, r), folder: r.group || null, routine: routineToLlm(r, S.unit || 'kg') }
 }
 
 export function searchExercises(S, { query, limit = 10 } = {}) {
@@ -293,7 +297,7 @@ export function updateRoutine(S, { id, routine: input, version } = {}) {
   if (!target) throw new ToolError('unknown_routine', `No routine with id "${clip(id)}". Call list_routines for the ids.`)
   // The document sent back is a whole routine: built on an older read, it would silently undo
   // whatever changed since (a phone edit, a workout's progression). Checked again on every retry.
-  if (version !== routineVersion(target)) {
+  if (version !== routineVersion(S, target)) {
     throw new ToolError('stale', 'This routine changed since get_routine (or no version was sent). Call get_routine again, reapply your edit to what it returns, and send its version.')
   }
   const data = checkInput(input)

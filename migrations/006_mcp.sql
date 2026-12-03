@@ -71,6 +71,7 @@ REVOKE ALL ON mcp_config FROM PUBLIC, anon, authenticated;
 -- condition matters for admins: "state: admin read" would otherwise hand their token every user.
 DROP POLICY IF EXISTS "oauth: mcp users only" ON user_state;
 DROP POLICY IF EXISTS "oauth: own, read only" ON user_state;
+DROP POLICY IF EXISTS "oauth: none" ON user_state;            -- left by the down script
 CREATE POLICY "oauth: own, read only" ON user_state AS RESTRICTIVE FOR ALL TO authenticated
   USING (oauth_client_id() IS NULL OR (user_id = auth.uid() AND mcp_allowed()))
   WITH CHECK (oauth_client_id() IS NULL);
@@ -221,9 +222,11 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
   uid    UUID := auth.uid();
-  secret TEXT;
-  cur    JSONB;
-  r      JSONB;
+  secret  TEXT;
+  cur     JSONB;
+  cur_rev BIGINT;
+  v_rev   BIGINT;
+  r       JSONB;
 BEGIN
   IF uid IS NULL THEN
     RAISE EXCEPTION 'not authenticated' USING ERRCODE = '42501';
@@ -239,7 +242,18 @@ BEGIN
     RAISE EXCEPTION 'state must be a JSON object' USING ERRCODE = '22023';
   END IF;
 
-  SELECT state_json INTO cur FROM user_state WHERE user_id = uid;
+  -- Order matters (Codex review 2): a repeat of an applied request is answered as push_state would,
+  -- and a write built on an old rev is a conflict the server retries, before the workout check
+  -- judges a document against a state it was not built from.
+  SELECT result_rev INTO v_rev FROM sync_requests WHERE user_id = uid AND request_id = p_request_id;
+  IF FOUND THEN
+    RETURN jsonb_build_object('status', 'ok', 'rev', v_rev, 'replayed', true);
+  END IF;
+  -- Row lock: the rev and state checked here are the ones push_state's CAS then replaces.
+  SELECT state_json, rev INTO cur, cur_rev FROM user_state WHERE user_id = uid FOR UPDATE;
+  IF COALESCE(cur_rev, 0) <> p_base_rev THEN
+    RETURN jsonb_build_object('status', 'conflict', 'rev', COALESCE(cur_rev, 0));
+  END IF;
   IF EXISTS (
     SELECT 1 FROM jsonb_array_elements(COALESCE(cur -> 'workouts', '[]'::jsonb)) w
      WHERE NOT EXISTS (
