@@ -32,3 +32,31 @@ test('another name is saved and found by search', async ({ seeded: page }) => {
   await page.locator('.list .item').nth(1).click()
   await expect(page.getByTestId('alias-edit')).toContainText('jalón gironda')
 })
+
+test('equipment you do not have is hidden in the library until asked for', async ({ seeded: page }) => {
+  await page.goto('/#/library')
+  await page.getByTestId('exercise-search').fill('barbell bench press')
+  await expect(page.getByText(/press de banca con barra|barbell bench press/i).first()).toBeVisible()
+  await page.evaluate(() => {
+    const S = JSON.parse(localStorage.getItem('gym_state_v1'))
+    S.gear = ['dumbbell', 'cable']
+    S._ts = Date.now()
+    localStorage.setItem('gym_state_v1', JSON.stringify(S))
+  })
+  await page.reload()
+  await page.goto('/#/library')
+  await page.getByTestId('exercise-search').fill('barbell bench press')
+  await expect(page.locator('.list .item').filter({ hasText: /^.*(barra|barbell).*$/i })).toHaveCount(0)
+  await page.getByTestId('gear-show-all').click()
+  await expect(page.getByText(/press de banca con barra|barbell bench press/i).first()).toBeVisible()
+})
+
+test('settings: equipment sheet toggles a piece and offers "I have everything"', async ({ seeded: page }) => {
+  await page.goto('/#/settings')
+  await page.getByText(/Tu equipamiento|Your equipment/).click()
+  await page.getByTestId('gear-barbell').click()
+  const gear = await page.evaluate(() => JSON.parse(localStorage.getItem('gym_state_v1')).gear)
+  expect(gear).not.toContain('barbell')
+  await page.getByRole('button', { name: /Tengo de todo|I have everything/ }).click()
+  expect(await page.evaluate(() => 'gear' in JSON.parse(localStorage.getItem('gym_state_v1')))).toBe(false)
+})

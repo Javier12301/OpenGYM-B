@@ -14,7 +14,7 @@ import Icon from './components/Icon.jsx'
 import { Button, Slider, Switch, Segmented, SelectRow, Row, Check, NumberField, Stepper } from './components/ui.jsx'
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import { PLATE_SIZES, sizesFor, loadKindFor, barFor, loadFor, fmtPlate } from './lib/plates.js'
-import { isFav, toggleFav, aliasesOf, setAliases, usageOf, rankExercises } from './lib/catalog.js'
+import { isFav, toggleFav, aliasesOf, setAliases, usageOf, rankExercises, GEAR, hasGearProfile, gearOK, toggleGear } from './lib/catalog.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
 import { parseImport, mergeImport } from './lib/import-csv.js'
@@ -490,6 +490,22 @@ export function deleteCustomEx(ex, afterDelete) {
   })
 }
 
+/* ============================ equipment profile ============================ */
+function Gear() {
+  const st = useStore(s => s.S)
+  const on = eq => !hasGearProfile(st) || st.gear.includes(eq)
+  return <>
+    <h3>{t('Your equipment')}</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>{t('Exercises that need something you don’t have are hidden when picking. Body weight is always there.')}</div>
+    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+      {GEAR.map(eq => <button key={eq} className={'chip' + (on(eq) ? ' on' : '')} aria-pressed={on(eq)} data-testid={'gear-' + eq}
+        onClick={() => update(s => { toggleGear(s, eq) })}>{t(eq)}</button>)}
+    </div>
+    {hasGearProfile(st) && <><div style={{ height: 12 }} /><Button onClick={() => update(s => { delete s.gear })}>{t('I have everything')}</Button></>}
+  </>
+}
+export const gearSheet = () => ui().openSheet(() => <Gear />)
+
 /* ============================ exercise picker ============================ */
 function ExercisePicker({ onPick, close }) {
   const st = useStore(s => s.S)
@@ -499,8 +515,13 @@ function ExercisePicker({ onPick, close }) {
   const [eq, setEq] = useState('')          // '' = any equipment
   const [shown, setShown] = useState(50)
   const all = allExercises(st)
+  const [everything, setEverything] = useState(false)
   const yours = e => isFav(st, e.id) || usage[e.id]
-  const base = rankExercises(all.filter(e => (bp === '★' ? yours(e) : (!bp || e.bp === bp))), st, q, usage)
+  const inScope = all.filter(e => (bp === '★' ? yours(e) : (!bp || e.bp === bp)))
+  // Equipment you do not have is left out unless asked for — searched for anyway, it is counted.
+  const ranked = rankExercises(inScope, st, q, usage)
+  const base = everything ? ranked : ranked.filter(e => gearOK(st, e))
+  const hidden = ranked.length - base.length
   const eqOpts = equipmentOf(base)
   // Drop the equipment filter if the search narrowed it away, so you never hit a dead end.
   const eqOn = eqOpts.includes(eq) ? eq : ''
@@ -531,6 +552,7 @@ function ExercisePicker({ onPick, close }) {
       {f.length === 0 && bp === '★' && <div className="empty">{t('Nothing chosen yet — add exercises and they’ll show up here.')}</div>}
     </div>
     {f.length > shown && <><div style={{ height: 8 }} /><Button onClick={() => setShown(s => s + 50)}>{t('Show more')}</Button></>}
+    {hidden > 0 && <button className="gearmore" data-testid="gear-show-all" onClick={() => setEverything(true)}>{t('{0} need equipment you don’t have · Show', hidden)}</button>}
   </>
 }
 export const exercisePicker = onPick => ui().openSheet(close => <ExercisePicker onPick={onPick} close={close} />)

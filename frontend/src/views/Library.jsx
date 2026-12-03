@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useStore } from '../store/useStore.js'
 import { EXDB, BODYPARTS, allExercises, equipmentOf } from '../lib/exercises.js'
 import { bestWeightFor } from '../lib/history.js'
-import { rankExercises } from '../lib/catalog.js'
+import { rankExercises, gearOK } from '../lib/catalog.js'
 import { fmtNum } from '../lib/format.js'
 import { t, exName } from '../lib/i18n.js'
 import { Thumb } from '../components/Media.jsx'
@@ -16,7 +16,10 @@ export default function Library() {
   const [bp, setBp] = useState('')
   const [eq, setEq] = useState('')
   const [shown, setShown] = useState(40)
-  const base = rankExercises(allExercises(S).filter(e => !bp || e.bp === bp), S, q)
+  const [everything, setEverything] = useState(false)
+  const ranked = rankExercises(allExercises(S).filter(e => !bp || e.bp === bp), S, q)
+  const base = everything ? ranked : ranked.filter(e => gearOK(S, e))
+  const hidden = ranked.length - base.length
   const eqOpts = equipmentOf(base)
   // Drop the equipment filter if the search narrowed it away, so you never hit a dead end.
   const eqOn = eqOpts.includes(eq) ? eq : ''
@@ -51,5 +54,6 @@ export default function Library() {
       {f.length === 0 && <div className="empty"><div className="ico"><Icon name="magnifier" /></div>{t('No match')}</div>}
     </div>
     {f.length > shown && <><div style={{ height: 10 }} /><Button onClick={() => setShown(s => s + 40)}>{t('Show more')}</Button></>}
+    {hidden > 0 && <button className="gearmore" data-testid="gear-show-all" onClick={() => setEverything(true)}>{t('{0} need equipment you don’t have · Show', hidden)}</button>}
   </>
 }

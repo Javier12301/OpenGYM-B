@@ -11,7 +11,8 @@ import { t, LANGS, INSTR_LANGS } from '../lib/i18n.js'
 import { DEMO, REPO } from '../lib/demo.js'
 import { MOBILE, shareExport, syncReminder, onAppResume } from '../lib/mobile.js'
 import { supabaseConfigured, signInWithGoogle } from '../lib/supabase.js'
-import { loadStarterPlan, confirmSheet, importFromApp, signOutFlow } from '../sheets.jsx'
+import { loadStarterPlan, confirmSheet, importFromApp, signOutFlow, gearSheet } from '../sheets.jsx'
+import { GEAR } from '../lib/catalog.js'
 import Icon from '../components/Icon.jsx'
 import { Section, Row, SelectRow, Switch, Segmented, Button, TextField } from '../components/ui.jsx'
 
@@ -152,6 +153,8 @@ export default function Settings() {
           options={[{ value: 'none', label: t('Off') }, { value: 'rir', label: t('RIR') }, { value: 'rpe', label: t('RPE') }]}
           value={effortOf(S)} onChange={v => update(s => { s.effort = v; delete s.showRir })} />
       </Row>
+      <Row icon="dumbbell" iconTint="var(--teal)" title={t('Your equipment')} accessory="chevron" onClick={gearSheet}
+        value={Array.isArray(S.gear) ? t('{0} of {1}', S.gear.length, GEAR.length) : t('Everything')} />
     </Section>
 
     {MOBILE && <MobileReminderCard S={S} update={update} toast={toast} />}

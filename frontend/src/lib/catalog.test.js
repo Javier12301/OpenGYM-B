@@ -74,3 +74,27 @@ describe('rankExercises', () => {
     expect(EXIDX['0025']).toBeTruthy()
   })
 })
+
+import { GEAR, hasGearProfile, gearOK, toggleGear } from './catalog.js'
+describe('equipment profile', () => {
+  const ex = eq => ({ id: 'x', eq })
+  it('no profile means everything', () => {
+    expect(hasGearProfile({})).toBe(false)
+    expect(gearOK({}, ex('barbell'))).toBe(true)
+  })
+  it('the first toggle starts from everything and removes one', () => {
+    const s = {}
+    toggleGear(s, 'barbell')
+    expect(s.gear).toHaveLength(GEAR.length - 1)
+    expect(gearOK(s, ex('barbell'))).toBe(false)
+    expect(gearOK(s, ex('dumbbell'))).toBe(true)
+    toggleGear(s, 'barbell')
+    expect(gearOK(s, ex('barbell'))).toBe(true)
+  })
+  it('body weight and your own exercises are never gated', () => {
+    const s = { gear: [] }
+    expect(gearOK(s, ex('body weight'))).toBe(true)
+    expect(gearOK(s, { id: 'c1', eq: 'custom', custom: true })).toBe(true)
+    expect(GEAR).not.toContain('body weight')
+  })
+})

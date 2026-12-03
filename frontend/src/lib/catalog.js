@@ -7,6 +7,7 @@
 import { wordsOf } from './import-csv.js'
 import { matchesExerciseQuery } from './search.js'
 import { exName } from './i18n.js'
+import { EXDB, equipmentOf } from './exercises.js'
 
 const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -85,4 +86,22 @@ export function rankExercises(list, S, query, usage = usageOf(S)) {
   })
   out.sort((a, b) => a.g - b.g || a.tier - b.tier || b.last - a.last || b.n - a.n || a.i - b.i)
   return out.map(x => x.ex)
+}
+
+/* ---------- equipment profile ---------- */
+// S.gear: the equipment values this gym has. Absent means "everything" — every profile written
+// before it existed, and anyone who never says. Body weight and your own exercises are never
+// gated: no gym takes your body away, and a custom exercise has no catalogue equipment to check.
+const ALWAYS = 'body weight'
+/** The checklist, most common in the catalogue first. */
+export const GEAR = equipmentOf(EXDB).filter(e => e !== ALWAYS)
+export const hasGearProfile = S => Array.isArray(S && S.gear)
+export function gearOK(S, ex) {
+  if (!hasGearProfile(S) || !ex || ex.custom || !ex.eq || ex.eq === ALWAYS) return true
+  return S.gear.includes(ex.eq)
+}
+/** Flip one piece of equipment in a state draft. The first change starts from "everything". */
+export function toggleGear(s, eq) {
+  const cur = hasGearProfile(s) ? s.gear : GEAR.slice()
+  s.gear = cur.includes(eq) ? cur.filter(x => x !== eq) : [...cur, eq]
 }
