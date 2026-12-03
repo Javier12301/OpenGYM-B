@@ -537,6 +537,14 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 - **2026-12-02 (sesión Fase 3):** Fase 3 terminada en `dev` (`ba35a8eaf`..`c407aa018`, ver sección
   Fase 3). Sin push, sin merge a `master` y sin APK al teléfono: pendiente del OK del dueño. Siguiente:
   que el dueño pruebe la Fase 3 en el emulador o con una APK debug, y después la Fase 4 (Catálogo).
+- **2026-12-02 22:30 (OK del dueño):** `dev` → `master` (fast-forward, `d45a283ef`). APK normal debug
+  **1.5.0** (versionCode 7) instalada en el teléfono con la misma firma `7c53…30e1`, sobre la app y
+  con los datos intactos (75 entrenos, 8 rutinas). Respaldo previo en
+  `_private-fixtures/phone-backup-2026-12-02b/`. El servidor quedó estable en rev 19, sin pushes al
+  arrancar. Siguiente: el dueño prueba las Fases 3 y 4 en el gimnasio; después, el plan de la Fase 5
+  (MCP para coaching y generación de planes). El dueño quiere usar sus suscripciones (ChatGPT Plus,
+  Claude, Gemini Pro), no pagar una API. Solo si ninguna permite un conector MCP remoto, la alternativa
+  es Apps Script.
 - **2026-12-02 (sesión Fase 4):** Fase 3 y Fase 4 (Catálogo) en `dev` y subidas a origin, **sin
   merge a `master`** (falta el OK del dueño) y sin APK al teléfono. Siguiente: Fase 5 (MCP), que primero
   necesita un plan.
