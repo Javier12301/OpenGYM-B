@@ -28434,11 +28434,22 @@ function listRoutines(S) {
 		scheduled: plans.flatMap((p) => WEEK_ORDER.filter((d) => p.week && p.week[d] === r.id).map((d) => `${p.name}: ${DAY[d]}`))
 	})) };
 }
+/** Short fingerprint of a routine as stored: get_routine hands it out, update_routine checks it. */
+function routineVersion(r) {
+	const str = canon(r);
+	let h = 2166136261;
+	for (let i = 0; i < str.length; i++) {
+		h ^= str.charCodeAt(i);
+		h = Math.imul(h, 16777619);
+	}
+	return (h >>> 0).toString(36) + "." + str.length.toString(36);
+}
 function getRoutine(S, { id } = {}) {
 	const r = (S.routines || []).find((x) => x.id === id);
 	if (!r) throw new ToolError("unknown_routine", `No routine with id "${clip(id)}". Call list_routines for the ids.`);
 	return {
 		id: r.id,
+		version: routineVersion(r),
 		folder: r.group || null,
 		routine: routineToLlm(r, S.unit || "kg")
 	};
@@ -28543,9 +28554,10 @@ function createRoutines(S, { routines: input, planName } = {}) {
 * fields left out keep their value, null clears one, an exercise left out is removed.
 * Its id stays, so its history and every plan that schedules it keep pointing at it.
 */
-function updateRoutine(S, { id, routine: input } = {}) {
+function updateRoutine(S, { id, routine: input, version } = {}) {
 	const target = (S.routines || []).find((r) => r.id === id);
 	if (!target) throw new ToolError("unknown_routine", `No routine with id "${clip(id)}". Call list_routines for the ids.`);
+	if (version !== routineVersion(target)) throw new ToolError("stale", "This routine changed since get_routine (or no version was sent). Call get_routine again, reapply your edit to what it returns, and send its version.");
 	const data = checkInput(input);
 	if (data.routines.length !== 1) throw new ToolError("bad_format", "Send exactly one routine in \"routines\".");
 	const before = snapshot(target);
@@ -28612,4 +28624,4 @@ function undoChange(S, change) {
 	throw new ToolError("unknown_change", "This change cannot be undone.");
 }
 //#endregion
-export { LIMITS, ToolError, createRoutines, exerciseProgress, getRoutine, listRoutines, listWorkouts, overview, resolveExercise, routineFormat, searchExercises, undoChange, updateRoutine, withState };
+export { LIMITS, ToolError, createRoutines, exerciseProgress, getRoutine, listRoutines, listWorkouts, overview, resolveExercise, routineFormat, routineVersion, searchExercises, undoChange, updateRoutine, withState };

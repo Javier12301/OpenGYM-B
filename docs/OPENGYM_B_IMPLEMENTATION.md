@@ -400,15 +400,6 @@ ignoran.
   movido), Playwright de selector, ficha, Ajustes y cambio de ejercicio, emulador OFFLINE con
   capturas `f4-*`, y review de Codex del merge y el sync.
 
-### Fases 5–7 (se detallan al llegar)
-- **5 MCP:** Edge Function (`@modelcontextprotocol/sdk` en Deno) + OAuth server de Supabase;
-  flag en `user_flags.mcp_enabled`; lectura, luego escritura con CAS + `request_id`; probar Claude y
-  documentar ChatGPT.
-- **6 Live Coach:** `active` sincronizado como subdocumento con revisión; comandos idempotentes;
-  "solo hoy" vs "cambiar rutina".
-- **7 Release:** regresión, backup/restore, RLS, APK firmada sobre la anterior, versión `1.5.0-b`.
-
-
 **Estado (2026-12-02):** hecho en `dev`.
 - Commits: `bdee75536` (4a/4b), `16e5789c8` (4c), `562956340` (4e), `38c170063` (4d), `ebf1bcadc` (estilo)
   y `8db4e78e5` (fixes de Codex).
@@ -439,13 +430,143 @@ Limitaciones:
 - Un entreno activo con el ejercicio que se quiere unir bloquea la unión ("termina el entreno primero").
 - Deshacer solo está disponible mientras se ve el toast.
 
+### Fase 5 — MCP para Claude (hecho en local, `dev`, 2026-12-02; producción pendiente de OK)
+**Qué suscripción.** Investigado con documentación oficial el 2026-12-02:
+- **Claude Pro**: permite conectores MCP remotos propios con lectura y escritura. Se agregan en
+  claude.ai → Customize → Connectors y después se usan en la web, el escritorio y la app del celular.
+  - La conexión sale de la nube de Anthropic: hace falta HTTPS público en el puerto 443.
+  - OAuth con DCR o CIMD.
+- **ChatGPT Plus**: la escritura con MCP ("full MCP") es solo para Business/Enterprise/Edu. Pro tiene
+  solo lectura y, además, solo en la web.
+- **Gemini**: solo cuentas personales en EE. UU. y en inglés.
+- **Elegido: Claude Pro.** El puente con Apps Script no hizo falta.
+
+Decisiones del dueño: consentimiento en Netlify gratis, crear y editar rutinas, acceso solo para el
+dueño mediante una flag.
+
+**Arquitectura**
+- **Función `supabase/functions/mcp`** (Deno, `@modelcontextprotocol/server` 2.4, Streamable HTTP, sin estado).
+  - Sin token: 401 con `WWW-Authenticate` que apunta a la metadata RFC 9728
+    (`…/mcp/.well-known/oauth-protected-resource`), que a su vez lleva a Supabase Auth.
+  - Siempre usa el JWT del usuario, nunca `service_role`.
+  - `verify_jwt = false` solo para esta función: la gateway tiene que dejar pasar el 401 de
+    discovery. El token se verifica en el código con `auth.getUser`, sin rotar claves.
+- **OAuth 2.1 server de Supabase** con registro dinámico (DCR). El token que emite es un JWT normal
+  del usuario, más un claim `client_id` (verificado en el stack local).
+- **Página de consentimiento** (`frontend/consent/`): sitio estático en Netlify.
+  - Login con Google, muestra el cliente y Permitir/Cancelar.
+  - Advierte si el `redirect_uri` no es `claude.ai`/`claude.com`.
+  - Nunca se puede embeber (CSP `frame-ancestors 'none'`).
+  - `npm run build:consent` y `npm run dev:consent` (local, `127.0.0.1:3000`).
+- **Migración `006_mcp.sql`** (con `down`):
+  - `user_flags.mcp_enabled`: solo un admin la escribe, y solo desde una sesión de la app (un token
+    OAuth de un admin no puede).
+  - Un token con `client_id` lee **su propio** `user_state` y su propio `mcp_changes`, solo con la
+    flag activa (RLS restrictiva; sin la condición de fila propia, la política de admin le abría
+    todos los usuarios). No escribe nada directo: ni `user_state`, ni `push_state` (rechaza un token
+    OAuth antes de cualquier `return`, incluido el de conflicto, que devolvía el estado), ni
+    `mcp_changes`, ni flags, ni otra tabla.
+  - Escribe solo por `mcp_write` (SECURITY DEFINER), que exige un **secreto de servidor**
+    (`mcp_config.write_secret`, ilegible para clientes) que solo tiene la función como
+    `MCP_WRITE_SECRET`. El token solo, sacado de Claude y usado contra la API REST, puede leer los
+    datos del dueño y nada más.
+  - `mcp_write` = secreto + flag + `push_state` (CAS sobre `rev`, idempotente por `request_id`) +
+    fila en `mcp_changes` (`before`/`after`), en una transacción. Rechaza cualquier escritura que
+    pierda un entreno.
+- **Lógica de las tools** (`frontend/src/lib/mcp-tools.js`): funciones puras y síncronas. Reutiliza
+  el importador de IA de la app (`draft.js`: `draftFromImport`, `draftFromEdit`, `commitDraft`),
+  `progression.js` y `onerm.js`.
+  - `npm run build:mcp` la empaqueta en `supabase/functions/mcp/lib/` (React stub, sin locales).
+  - `mcp-bundle.test.js` falla si el bundle quedó viejo.
+- **Tools:**
+  - Lectura: `get_overview`, `list_workouts`, `get_exercise_progress` (sesiones, e1RM Epley,
+    próxima prescripción), `list_routines`, `get_routine`, `search_exercises`, `get_routine_format`
+    (el prompt de IA de la app) y `list_recent_changes`.
+  - Escritura: `create_routines` (en una carpeta; si trae días, crea un plan nuevo que nunca se
+    activa), `update_routine` (mismo id, conserva historial y horario; exige la `version` que dio
+    `get_routine` y responde `stale` si la rutina cambió desde entonces, también en cada reintento) y `undo_change` (solo si lo
+    que escribió sigue intacto).
+  - Los nombres que no se resuelven se rechazan con sugerencias; nunca se crea un ejercicio propio.
+  - Las escrituras se reintentan hasta 3 veces si hay conflicto de CAS.
+- **Inyección de prompts:**
+  - Las `instructions` del servidor declaran que los nombres y textos del usuario son datos.
+  - Las entradas pasan por schemas zod (las claves desconocidas se descartan) y tienen topes: 10
+    rutinas por llamada, 20 ejercicios por rutina, 32 KB.
+  - Ninguna tool borra entrenos ni toca el entreno activo.
+
+**Verificación (local)**
+- **Tests:** 647 Vitest (23 de `mcp-tools` y el test de bundle) y 51 en `supabase/tests`. De estos,
+  20 son del MCP: flujo OAuth real (DCR → authorize → consentimiento → token), denegar, flag
+  apagada (403 y la BD también rechaza), aislamiento entre usuarios, CAS con carrera y con `rev`
+  viejo, undo, rechazo de escrituras directas, APK v1, flag apagada que corta un token ya emitido,
+  y uno por cada hallazgo de Codex (abajo).
+- **Review de Codex** (snapshot saneado, `gpt-6.1-sol`, esfuerzo alto): 6 hallazgos P1, todos
+  reales. 4 de los 5 de la BD se reprodujeron con tests antes de arreglarlos:
+  1. El token OAuth podía llamar `mcp_write` directo con cualquier estado (ej. `{}`) y sin auditoría
+     → secreto de servidor.
+  2. El token OAuth de un admin podía cambiar flags → flags solo desde sesiones de la app.
+  3. El token OAuth de un admin leía el estado de todos → condición de fila propia.
+  4. Con la flag apagada, `push_state(p_base_rev = -1)` devolvía el estado entero en la rama de
+     conflicto → chequeo al principio de `push_state`; el log también exige la flag.
+  5. Filas de `mcp_changes` falsificadas convertían `undo_change` en un reemplazo arbitrario →
+     solo `mcp_write` escribe el log.
+  6. `update_routine` con una copia vieja pisaba en silencio una edición del teléfono →
+     `version` obligatoria.
+- **Ciclo `down` → `up`** aplicado en local: `down` deja `push_state` igual que en 005; tras `up`, todo
+  verde.
+- **Navegador** (Playwright sobre la página de consentimiento): login → Permitir → `claude.ai/…?code`
+  → token del usuario con refresh. Con un `redirect_uri` ajeno aparece la advertencia.
+  Capturas: `_private-fixtures/screens/consent-*`.
+- **Emulador LOCAL** (1.5.1-local, usuario sintético):
+  - La rutina creada y la edición por MCP aparecen tras el sync.
+  - El plan nuevo no queda activo, sin conflictos.
+  - El servidor no se mueve de `rev` al recargar (sin bucle).
+  - Capturas: `f5-before`, `f5-after-plan`.
+- **Arreglado de paso:** `npm run test:db` no podía cargar `sync-v2-client.test.mjs` desde la Fase 4d
+  (`import.meta.glob`/`env` de Vite en Node). Ahora usa `supabase/tests/vite-shim.mjs`.
+
+**Producción (cada paso con OK del dueño):**
+1. Respaldo de `user_state`.
+2. Verificar el Site URL y que `opengym://auth/callback` siga en la lista de redirects. Agregar la URL
+   de Netlify (`https://<sitio>/**`) a la lista.
+3. Dashboard → Authentication → OAuth Server: activar, con path `/oauth/consent` y DCR. El Site URL
+   pasa a ser el sitio de Netlify (el login de la app usa `redirectTo` explícito).
+4. Aplicar `006_mcp.sql` y activar `mcp_enabled` solo para el dueño. Generar un secreto aleatorio
+   (≥32 caracteres, sin pasar por el chat): `INSERT INTO mcp_config VALUES ('write_secret', …)` y el
+   mismo valor como secreto de la función, `MCP_WRITE_SECRET`.
+5. `supabase functions deploy mcp` (con `verify_jwt=false` desde `config.toml`).
+6. Deploy de `consent/dist` en Netlify.
+7. claude.ai → Customize → Connectors → Add custom connector →
+   `https://<ref>.supabase.co/functions/v1/mcp`.
+8. Prueba real: lectura, creación, edición y undo.
+
+**Rollback**
+- Cortar el acceso: `mcp_enabled = false` (efecto inmediato, también para tokens ya emitidos).
+- Función: borrarla o volver a la versión anterior.
+- OAuth: desactivar el OAuth server o DCR (no afecta el login de la app).
+- Datos: `undo_change`, o el `before` de `mcp_changes`, o el respaldo.
+- Migración: `down/006_mcp.down.sql`.
+- No hace falta una APK nueva.
+
+**Limitaciones**
+- Solo Claude.
+- El servidor responde en inglés; los nombres de ejercicio son los canónicos en inglés y Claude
+  traduce.
+- Undo solo mientras lo escrito sigue intacto.
+- No edita entrenos ni el entreno activo (Fase 6).
+
+### Fases 6–7 (se detallan al llegar)
+- **6 Live Coach:** `active` sincronizado como subdocumento con revisión; comandos idempotentes;
+  "solo hoy" vs "cambiar rutina".
+- **7 Release:** regresión, backup/restore, RLS, APK firmada sobre la anterior, versión `1.5.0-b`.
+
 ## 4. Testing
 | Capa | Comando | Qué cubre |
 |---|---|---|
 | Vitest | `cd frontend && npm test` | Lógica (484 base) |
 | Playwright | `cd frontend && npm run test:e2e` | Smoke de pestañas, UI-01; flujos críticos de Fase 2 |
 | Visual | `cd frontend && npm run test:visual` (actualizar solo a propósito con `-- --update-snapshots`) | Plan y entreno activo a 360/412 (`e2e/__screenshots__/`) |
-| Integración DB | `supabase start && supabase functions serve` (otra terminal) y `cd frontend && npm run test:db` | RLS, escalada, sync v1 (y v2 en Fase 1) |
+| Integración DB | `supabase start && supabase functions serve` (otra terminal) y `cd frontend && npm run test:db` | RLS, escalada, sync v1/v2, MCP (OAuth real, flag, CAS, undo) |
 | Android | `bash frontend/scripts/android-test.sh <snapshot>`; `node frontend/scripts/android-cdp.mjs …` | Checklist manual asistida |
 Reglas: tests de bug primero (fallan antes del fix); fixtures sintéticos; no actualizar snapshots para
 esconder bugs; CI (Fase 1): `npm test` + build sin secretos.
@@ -503,6 +624,11 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 | 2026-12-02 | Serie corta → Incompleta automática + una sugerencia (mantener / bajar a X), nada más automático | Autorregulación estándar; el dueño pidió UI sutil |
 | 2026-12-02 | Piso de reps calculado, no guardado en la serie | Sin migración; vale para todo el historial |
 | 2026-12-02 | Drops en el CSV como columna final, no como filas | Una reimportación no los convierte en series de trabajo |
+| 2026-12-02 | MCP solo para Claude Pro (no ChatGPT Plus ni Gemini) | Docs oficiales: ChatGPT Plus no permite escribir con MCP propio; Gemini solo en EE. UU./inglés |
+| 2026-12-02 | MCP sobre el documento `state_json` con `push_state` (CAS), no sobre tablas | Es la única autoridad; el teléfono fusiona lo escrito como otro dispositivo |
+| 2026-12-02 | Tokens OAuth (`client_id`) limitados en la BD (RLS restrictiva + trigger + `mcp_write`) | Un JWT de usuario abre toda la API REST; la defensa no depende de la función |
+| 2026-12-02 | Lógica de tools = libs de la app empaquetadas (`build:mcp`) con test de frescura | Mismas reglas que el importador de IA y la progresión; sin copias divergentes |
+| 2026-12-02 | Verificar token con `auth.getUser`, sin `@supabase/server` | Evita rotar a claves JWT asimétricas en producción |
 | 2026-12-01 | Variante `.local` vía `adb reverse` a 127.0.0.1 + network config solo en debug | 10.0.2.2 por http es contenido mixto dentro de la app https |
 
 ## 8. Pendientes del usuario 🔒
@@ -510,6 +636,16 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 4. Checkpoint de la Entrega 1.
 
 ## Handoff
+- **2026-12-02 (sesión Fase 5):** el MCP para Claude está hecho y verificado en local (ver la
+  sección Fase 5).
+  - Commits `1ba387dc0` y el de los arreglos de la review de Codex, en `dev`, sin push. Producción
+    sin tocar.
+  - Siguiente: con OK del dueño, los pasos de "Producción" de la Fase 5, en orden.
+  - Antes, el dueño crea el sitio en Netlify y confirma que tiene Claude Pro.
+  - Para levantarlo en local: `supabase start`, `supabase functions serve` (lee
+    `supabase/functions/.env` con `PUBLIC_SUPABASE_URL=http://127.0.0.1:54321` y
+    `MCP_WRITE_SECRET` igual al de `supabase/local-post/99_mcp_secret.sql`) y
+    `npm run dev:consent`.
 - **Rama de trabajo:** solo `dev` (2026-12-02: todo lo de `next`/`phase/*`/`fix/*` se integró en `master` y `dev`, ramas borradas). Commits directos en `dev`; `dev` → `master` solo con OK del usuario.
 - **Desplegado 2026-12-02 (OK del dueño):** respaldo previo en `_private-fixtures/prod-backups/
   2026-12-02-pre-005-{data,schema}.sql` y copia del teléfono en `_private-fixtures/phone-backup-2026-12-02/`;

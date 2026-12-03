@@ -183,10 +183,18 @@ export function listRoutines(S) {
   }
 }
 
+/** Short fingerprint of a routine as stored: get_routine hands it out, update_routine checks it. */
+export function routineVersion(r) {
+  const str = canon(r)
+  let h = 0x811c9dc5
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) }
+  return (h >>> 0).toString(36) + '.' + str.length.toString(36)
+}
+
 export function getRoutine(S, { id } = {}) {
   const r = (S.routines || []).find(x => x.id === id)
   if (!r) throw new ToolError('unknown_routine', `No routine with id "${clip(id)}". Call list_routines for the ids.`)
-  return { id: r.id, folder: r.group || null, routine: routineToLlm(r, S.unit || 'kg') }
+  return { id: r.id, version: routineVersion(r), folder: r.group || null, routine: routineToLlm(r, S.unit || 'kg') }
 }
 
 export function searchExercises(S, { query, limit = 10 } = {}) {
@@ -280,9 +288,14 @@ export function createRoutines(S, { routines: input, planName } = {}) {
  * fields left out keep their value, null clears one, an exercise left out is removed.
  * Its id stays, so its history and every plan that schedules it keep pointing at it.
  */
-export function updateRoutine(S, { id, routine: input } = {}) {
+export function updateRoutine(S, { id, routine: input, version } = {}) {
   const target = (S.routines || []).find(r => r.id === id)
   if (!target) throw new ToolError('unknown_routine', `No routine with id "${clip(id)}". Call list_routines for the ids.`)
+  // The document sent back is a whole routine: built on an older read, it would silently undo
+  // whatever changed since (a phone edit, a workout's progression). Checked again on every retry.
+  if (version !== routineVersion(target)) {
+    throw new ToolError('stale', 'This routine changed since get_routine (or no version was sent). Call get_routine again, reapply your edit to what it returns, and send its version.')
+  }
   const data = checkInput(input)
   if (data.routines.length !== 1) throw new ToolError('bad_format', 'Send exactly one routine in "routines".')
   const before = snapshot(target)

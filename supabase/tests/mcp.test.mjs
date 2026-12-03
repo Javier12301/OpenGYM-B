@@ -11,6 +11,9 @@ import { oauthToken, registerClient, authorize, details, decide, claims } from '
 import { merge3 } from '../../frontend/src/lib/sync-merge.js'
 
 const MCP = `${URL}/functions/v1/mcp`
+// The local stack's mcp_write secret (supabase/local-post/99_mcp_secret.sql and
+// supabase/functions/.env). Only the function knows it in production.
+const SECRET = 'local-only-mcp-write-secret-not-for-production-0001'
 const rows = res => (Array.isArray(res.body) ? res.body : [])
 
 async function rpc(token, method, params = {}) {
@@ -105,7 +108,7 @@ test('flag off: the MCP refuses, and the database refuses the token too', async 
   assert.equal((await rpc(token, 'tools/list')).status, 403)
   // Straight to PostgREST with the OAuth token: no state, no write.
   assert.equal(rows(await rest(token, 'user_state?select=user_id')).length, 0)
-  const w = await rest(token, 'rpc/mcp_write', { method: 'POST', body: { p_state: {}, p_base_rev: 1, p_request_id: randomUUID(), p_tool: 'x' } })
+  const w = await rest(token, 'rpc/mcp_write', { method: 'POST', body: { p_secret: SECRET, p_state: {}, p_base_rev: 1, p_request_id: randomUUID(), p_tool: 'x' } })
   assert.equal(w.body.status, 'mcp_disabled')
   assert.ok((await serverState(u)).state_json.routines.length === 1)
 })
@@ -196,7 +199,7 @@ test('update_routine edits in place; undo restores; undo refuses after a phone e
   const got = await call(token, 'get_routine', { id })
   const doc = got.data.routine
   doc.routines[0].exercises[0].sets = 5
-  const up = await call(token, 'update_routine', { id, routine: doc })
+  const up = await call(token, 'update_routine', { id, version: got.data.version, routine: doc })
   assert.equal(up.data.saved, true, JSON.stringify(up.data))
   let st = (await serverState(u)).state_json
   assert.equal(st.routines.find(r => r.id === id).ex[0].sets, 5)
@@ -209,7 +212,9 @@ test('update_routine edits in place; undo restores; undo refuses after a phone e
   assert.equal((await call(token, 'undo_change', { change_id: up.data.change_id })).data.error, 'already_undone')
 
   // Edit again, then the phone renames the routine: undo must leave it alone.
-  const up2 = await call(token, 'update_routine', { id, routine: doc })
+  const again = await call(token, 'get_routine', { id })
+  const up2 = await call(token, 'update_routine', { id, version: again.data.version, routine: doc })
+  assert.equal(up2.data.saved, true, JSON.stringify(up2.data))
   const cur = await serverState(u)
   const phone = structuredClone(cur.state_json)
   phone.routines.find(r => r.id === id).name = 'renamed on the phone'
@@ -255,11 +260,99 @@ test('mcp_write against a stale rev is a conflict: nothing saved, nothing logged
   const cur = await serverState(u)
   assert.equal((await push(u.token, u.id, { ...cur.state_json, unit: 'lb' }, cur.rev)).body.status, 'ok')
   const w = await rest(token, 'rpc/mcp_write', {
-    method: 'POST', body: { p_state: {}, p_base_rev: cur.rev, p_request_id: randomUUID(), p_tool: 'create_routines', p_change: { after: {} } }
+    method: 'POST', body: { p_secret: SECRET, p_state: cur.state_json, p_base_rev: cur.rev, p_request_id: randomUUID(), p_tool: 'create_routines', p_change: { after: {} } }
   })
   assert.equal(w.body.status, 'conflict')
   const end = await serverState(u)
   assert.equal(end.rev, cur.rev + 1)
   assert.equal(end.state_json.unit, 'lb')
   assert.equal(rows(await rest(u.token, 'mcp_changes?select=id')).length, 0)
+})
+
+// ── Codex review, 2026-12-02: each of these was a way past the tools ──────────
+
+test('the token alone cannot call mcp_write: no secret, no write, no audit gap', async () => {
+  const { u, token } = await setup('nosecret')
+  const cur = await serverState(u)
+  for (const p_secret of [undefined, '', 'guess']) {
+    const w = await rest(token, 'rpc/mcp_write', {
+      method: 'POST', body: { p_secret, p_state: {}, p_base_rev: cur.rev, p_request_id: randomUUID(), p_tool: 'x' }
+    })
+    assert.ok(w.status >= 400, `mcp_write without the secret: ${w.status} ${JSON.stringify(w.body)}`)
+  }
+  const end = await serverState(u)
+  assert.equal(end.rev, cur.rev)
+  assert.ok(end.state_json.routines.length >= 1)
+})
+
+test('an MCP write may not drop workouts, even with the secret', async () => {
+  const { u, token } = await setup('noworkoutloss')
+  const cur = await serverState(u)
+  assert.ok(cur.state_json.workouts.length >= 1)
+  const w = await rest(token, 'rpc/mcp_write', {
+    method: 'POST', body: { p_secret: SECRET, p_state: { ...cur.state_json, workouts: [] }, p_base_rev: cur.rev, p_request_id: randomUUID(), p_tool: 'x' }
+  })
+  assert.ok(w.status >= 400, JSON.stringify(w.body))
+  assert.equal((await serverState(u)).rev, cur.rev)
+})
+
+test('an admin\'s OAuth token reads only its own state and cannot touch flags', async () => {
+  const other = await setup('victim')
+  const { u, token } = await setup('admin')
+  const mk = await fetch(`${URL}/rest/v1/profiles?id=eq.${u.id}`, {
+    method: 'PATCH', headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin' })
+  })
+  assert.ok(mk.ok, `make admin: ${mk.status}`)
+  assert.ok(rows(await rest(u.token, 'user_state?select=user_id')).length >= 2, 'the app session of an admin should see others (test premise)')
+  const seen = rows(await rest(token, 'user_state?select=user_id'))
+  assert.deepEqual(seen.map(r => r.user_id), [u.id])
+  const flip = await rest(token, 'user_flags', {
+    method: 'POST', body: { user_id: other.u.id, mcp_enabled: false }, prefer: 'resolution=merge-duplicates,return=representation'
+  })
+  assert.ok(flip.status >= 400 || rows(flip).length === 0, `flag write: ${flip.status}`)
+  const self = await rest(token, `user_flags?user_id=eq.${u.id}`, { method: 'PATCH', body: { mcp_enabled: true }, prefer: 'return=representation' })
+  assert.equal(rows(self).length, 0)
+  assert.equal((await call(other.token, 'get_overview')).isError, false, 'the other user lost access')
+})
+
+test('flag off: push_state with any rev leaks nothing, and the change log is closed too', async () => {
+  const { u, S, token } = await setup('leak')
+  const id = S.routines[0].id
+  const got = await call(token, 'get_routine', { id })
+  got.data.routine.routines[0].exercises[0].sets = 4
+  assert.equal((await call(token, 'update_routine', { id, version: got.data.version, routine: got.data.routine })).data.saved, true)
+  await setFlag(u.id, false)
+  for (const rev of [-1, 0, 999]) {
+    const r = await push(token, u.id, {}, rev)
+    assert.ok(r.status >= 400, `push_state(${rev}) answered ${JSON.stringify(r.body).slice(0, 120)}`)
+    assert.ok(!JSON.stringify(r.body).includes(id), 'state leaked')
+  }
+  assert.equal(rows(await rest(token, 'mcp_changes?select=id')).length, 0)
+  assert.equal(rows(await rest(u.token, 'mcp_changes?select=id')).length, 1, 'the app still sees its log')
+})
+
+test('the token cannot forge change-log rows (undo trusts them)', async () => {
+  const { u, S, token } = await setup('forge')
+  const ins = await rest(token, 'mcp_changes', {
+    method: 'POST', prefer: 'return=representation',
+    body: { user_id: u.id, request_id: randomUUID(), tool: 'update_routine', rev: 1, change: { routineIds: [S.routines[0].id], before: { routines: [] }, after: { routines: [] } } }
+  })
+  assert.ok(ins.status >= 400, `insert accepted: ${ins.status}`)
+  const upd = await rest(token, 'mcp_changes?id=gt.0', { method: 'PATCH', body: { undone_at: null }, prefer: 'return=representation' })
+  assert.ok(upd.status >= 400 || rows(upd).length === 0)
+})
+
+test('update_routine on a stale read is refused and the phone edit survives', async () => {
+  const { u, S, token } = await setup('staleread')
+  const id = S.routines[0].id
+  const got = await call(token, 'get_routine', { id })
+  const cur = await serverState(u)
+  const phone = structuredClone(cur.state_json)
+  phone.routines.find(r => r.id === id).ex[0].sets = 9
+  assert.equal((await push(u.token, u.id, phone, cur.rev)).body.status, 'ok')
+  got.data.routine.routines[0].exercises[0].reps = 15
+  const up = await call(token, 'update_routine', { id, version: got.data.version, routine: got.data.routine })
+  assert.equal(up.data.error, 'stale', JSON.stringify(up.data))
+  assert.equal((await serverState(u)).state_json.routines.find(r => r.id === id).ex[0].sets, 9)
 })

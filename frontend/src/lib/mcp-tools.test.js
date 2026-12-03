@@ -148,9 +148,9 @@ describe('mcp-tools writes', () => {
   it('updates one routine in place, keeping id and history', () => {
     const S = demo()
     const target = S.routines[0]
-    const cur = withState(S, s => getRoutine(s, { id: target.id })).routine
+    const got0 = withState(S, s => getRoutine(s, { id: target.id })); const cur = got0.routine
     cur.routines[0].exercises[0].sets = 5
-    const { state, change, summary } = withState(S, s => updateRoutine(s, { id: target.id, routine: cur }))
+    const { state, change, summary } = withState(S, s => updateRoutine(s, { id: target.id, routine: cur, version: got0.version }))
     const r = state.routines.find(x => x.id === target.id)
     expect(r.ex[0].sets).toBe(5)
     expect(summary.changed).toBe(true)
@@ -159,10 +159,30 @@ describe('mcp-tools writes', () => {
     expect(state.routines.length).toBe(S.routines.length)
   })
 
+  it('refuses an edit based on a read older than the routine (no silent overwrite)', () => {
+    const S = demo()
+    const id = S.routines[0].id
+    const got = withState(S, s => getRoutine(s, { id }))
+    expect(typeof got.version).toBe('string')
+    // The phone changes the weight and syncs; Claude then sends its old copy with one change.
+    const now = structuredClone(S)
+    now.routines[0].ex[0].sets = (now.routines[0].ex[0].sets || 3) + 2
+    got.routine.routines[0].exercises[0].reps = 15
+    const e = err(() => withState(now, s => updateRoutine(s, { id, routine: got.routine, version: got.version })))
+    expect(e.code).toBe('stale')
+  })
+
+  it('requires the version from get_routine', () => {
+    const S = demo()
+    const id = S.routines[0].id
+    const { routine } = withState(S, s => getRoutine(s, { id }))
+    expect(err(() => withState(S, s => updateRoutine(s, { id, routine }))).code).toBe('stale')
+  })
+
   it('an update that changes nothing records no change', () => {
     const S = demo()
-    const cur = withState(S, s => getRoutine(s, { id: S.routines[1].id })).routine
-    const { change } = withState(S, s => updateRoutine(s, { id: S.routines[1].id, routine: cur }))
+    const g = withState(S, s => getRoutine(s, { id: S.routines[1].id }))
+    const { change } = withState(S, s => updateRoutine(s, { id: S.routines[1].id, routine: g.routine, version: g.version }))
     expect(change).toBeNull()
   })
 })
@@ -171,9 +191,9 @@ describe('mcp-tools undo', () => {
   it('undoes an update while the routine is untouched', () => {
     const S = demo()
     const id = S.routines[0].id
-    const cur = withState(S, s => getRoutine(s, { id })).routine
+    const got1 = withState(S, s => getRoutine(s, { id })); const cur = got1.routine
     cur.routines[0].exercises[0].sets = 6
-    const up = withState(S, s => updateRoutine(s, { id, routine: cur }))
+    const up = withState(S, s => updateRoutine(s, { id, routine: cur, version: got1.version }))
     const back = withState(up.state, s => undoChange(s, up.change))
     expect(back.state.routines.find(r => r.id === id).ex[0].sets).toBe(S.routines[0].ex[0].sets)
   })
@@ -181,9 +201,9 @@ describe('mcp-tools undo', () => {
   it('refuses to undo an update the user changed afterwards', () => {
     const S = demo()
     const id = S.routines[0].id
-    const cur = withState(S, s => getRoutine(s, { id })).routine
+    const got1 = withState(S, s => getRoutine(s, { id })); const cur = got1.routine
     cur.routines[0].exercises[0].sets = 6
-    const up = withState(S, s => updateRoutine(s, { id, routine: cur }))
+    const up = withState(S, s => updateRoutine(s, { id, routine: cur, version: got1.version }))
     up.state.routines.find(r => r.id === id).name = 'renamed on the phone'
     expect(err(() => withState(up.state, s => undoChange(s, up.change))).code).toBe('changed_since')
   })
@@ -220,9 +240,9 @@ describe('mcp writes and the phone sync', () => {
     const id = server.routines[0].id
     const phone = structuredClone(server)
     phone.routines[0].name = 'phone edit'
-    const cur = withState(server, s => getRoutine(s, { id })).routine
+    const got1 = withState(server, s => getRoutine(s, { id })); const cur = got1.routine
     cur.routines[0].exercises[0].sets = 7
-    const mcp = withState(server, s => updateRoutine(s, { id, routine: cur }))
+    const mcp = withState(server, s => updateRoutine(s, { id, routine: cur, version: got1.version }))
     const { state } = merge3(server, phone, mcp.state)
     expect(state.routines.find(r => r.id === id).name).toBe('phone edit')
     expect(state.routines.some(r => r.id.startsWith(id + '-conflict-') && r.ex[0].sets === 7)).toBe(true)

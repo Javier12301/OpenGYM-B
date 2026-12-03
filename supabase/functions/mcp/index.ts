@@ -32,6 +32,9 @@ const CORS = {
 
 // The URLs clients see. Inside the runtime SUPABASE_URL can be an internal address (kong:8000 on
 // the local stack), so the public one is configurable; in production both are the project URL.
+// Proof, for mcp_write, that a write comes from this server and not from the token used on its own
+// against the REST API (migrations/006_mcp.sql, mcp_config.write_secret). Never sent to clients.
+const WRITE_SECRET = Deno.env.get('MCP_WRITE_SECRET') || ''
 const PUBLIC_URL = (Deno.env.get('PUBLIC_SUPABASE_URL') || Deno.env.get('SUPABASE_URL')!).replace(/\/$/, '')
 const MCP_URL = `${PUBLIC_URL}/functions/v1/mcp`
 const PRM_URL = `${MCP_URL}/.well-known/oauth-protected-resource`
@@ -58,7 +61,7 @@ Reading: start with get_overview, then use list_workouts, get_exercise_progress 
 
 Writing changes only routines and plans, never workouts.
 - create_routines adds new routines to a folder and, if days are given, to a new plan. It never makes that plan active; the user switches plans in the app.
-- update_routine changes one routine, keeping its id and history. To edit, call get_routine first and send back the whole routine with your changes.
+- update_routine changes one routine, keeping its id and history. To edit, call get_routine first and send back the whole routine with your changes and the version get_routine gave you. If it answers "stale", the routine changed meanwhile (usually on the phone): get it again and reapply your edit; never resend the old copy.
 - For both, call get_routine_format once to get the exact format and the list of exercise names that are guaranteed to resolve. If a name does not resolve, call search_exercises and retry with an exact name. Never invent exercises.
 - Every write returns a change_id. undo_change reverts it while the routine is still untouched since then. list_recent_changes shows earlier writes.
 - Before writing, tell the user what you will change.
@@ -105,7 +108,7 @@ function write(ctx: Ctx, tool: string, run: (S: any) => { state: any; change: an
       const out = T.withState(state, run) as { state: any; change: any; summary: any }
       if (!out.change && !undoOf) return text({ ...out.summary, saved: false, note: 'Nothing changed.' })
       const { data, error } = await ctx.sb.rpc('mcp_write', {
-        p_state: out.state, p_base_rev: rev, p_request_id: requestId, p_tool: tool,
+        p_secret: WRITE_SECRET, p_state: out.state, p_base_rev: rev, p_request_id: requestId, p_tool: tool,
         p_change: out.change, p_undo_of: undoOf
       })
       if (error) throw new Error(`mcp_write: ${error.message}`)
@@ -220,8 +223,8 @@ function buildServer(ctx: Ctx) {
   }, args => write(ctx, 'create_routines', S => T.createRoutines(S, { routines: args.routines, planName: args.plan_name })))
 
   server.registerTool('update_routine', {
-    description: 'Replace one routine\'s contents (get_routine first, then send the whole routine back changed). A field left out keeps its value, null clears it, an exercise left out is removed. Keeps the routine id, its history and its schedule.',
-    inputSchema: z.object({ id: z.string().min(1).max(64), routine: routineDoc(1) }),
+    description: 'Replace one routine\'s contents: get_routine first, then send the whole routine back changed, with the version get_routine returned. A field left out keeps its value, null clears it, an exercise left out is removed. Keeps the routine id, its history and its schedule. Refused as "stale" if the routine changed since that get_routine.',
+    inputSchema: z.object({ id: z.string().min(1).max(64), version: z.string().min(1).max(32), routine: routineDoc(1) }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
   }, args => write(ctx, 'update_routine', S => T.updateRoutine(S, args)))
 
