@@ -363,9 +363,44 @@ en pantalla cuando todo va bien.
 - Puerta: 590 Vitest y 68 Playwright, con `test:visual` sin cambios. Emulador OFFLINE: capturas en
   `_private-fixtures/screens/f3-*` (línea de discos, hoja, drop con RIR, línea de incompleta).
 
-### Fases 4–7 (se detallan al llegar)
-- **4 Catálogo:** favoritos/recientes, ranking, alias, perfil de equipamiento, duplicados de
-  `customEx` sin borrar, alternativas por músculo/equipamiento.
+### Fase 4 — Catálogo (plan, 2026-12-02)
+Mismo criterio que la Fase 3: sutil, sin relleno. Port adaptado del upstream (`favourites.js`,
+`exercise-aliases.js`, `equipment.js`, `exercise-merge.js`, `exercise-substitutes.js`) a versiones
+más chicas. Todo el estado nuevo es aditivo y por clave (`MAPS` del sync), así que las APK viejas lo
+ignoran.
+- **4a Favoritos, recientes y ranking.**
+  - `S.favEx: [id]`, con una estrella en la ficha del ejercicio.
+  - Orden en el selector y la Biblioteca: favoritos → usados recientemente (por fecha del último
+    entreno) → usados → el resto.
+  - Con texto de búsqueda, dentro de cada grupo se ordena por calidad de coincidencia: nombre o alias
+    exacto > empieza igual > palabra en el nombre > otros campos (músculo, equipo).
+  - El chip "Elegidos" pasa a "Tuyos" (favoritos más usados).
+- **4b Alias.** `S.exAlias[id]: [nombres]` (mapa). Se editan en la ficha ("Otros nombres") y entran
+  en la búsqueda con prioridad máxima. Sirve para "jalón", "remo gironda" y nombres de gimnasio.
+- **4c Perfil de equipamiento.** `S.gear: [eq]` (ausente = todo disponible), editable en Ajustes →
+  Equipamiento con un checklist de los `eq` del catálogo. El peso corporal siempre está disponible.
+  El selector y la Biblioteca ocultan lo que no tenés, con un "Mostrar todo" discreto.
+- **4d Duplicados de `customEx`, sin borrar.**
+  - Detección: un ejercicio propio cuyo nombre normalizado (`wordsOf`, ES/EN) coincide con uno del
+    catálogo o con otro propio. Se avisa con una línea en su ficha ("Parece igual a X · Unir").
+  - Unir:
+    - Mueve entradas de entrenos, rutinas, `exWeights`, `equipment` y favoritos al destino.
+    - Agrega el nombre viejo como alias del destino.
+    - Marca el propio como `merged: into`: se oculta pero **no se borra**, así el historial y las APK
+      viejas siguen resolviendo el nombre.
+    - Registra `S.exMerged[src] = into` (mapa). El sync lo aplica después de `merge3`, para que un
+      entreno registrado con el id viejo en otro dispositivo también se mueva.
+    - Se puede deshacer desde un toast.
+- **4e Alternativas.** En "Cambiar ejercicio", debajo de las alternativas guardadas, hasta 4
+  "Sugeridas":
+  - Mismo músculo objetivo (`tg`), equipamiento disponible.
+  - Primero las tuyas o usadas.
+  - Si no hay, se cae a músculos relacionados (`mg`/`sm`).
+- Verificación: Vitest de cada módulo puro (incluido el merge con sync: entreno viejo con id
+  movido), Playwright de selector, ficha, Ajustes y cambio de ejercicio, emulador OFFLINE con
+  capturas `f4-*`, y review de Codex del merge y el sync.
+
+### Fases 5–7 (se detallan al llegar)
 - **5 MCP:** Edge Function (`@modelcontextprotocol/sdk` en Deno) + OAuth server de Supabase;
   flag en `user_flags.mcp_enabled`; lectura, luego escritura con CAS + `request_id`; probar Claude y
   documentar ChatGPT.
