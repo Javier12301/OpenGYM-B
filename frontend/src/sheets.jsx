@@ -13,6 +13,7 @@ import Media, { Thumb } from './components/Media.jsx'
 import Icon from './components/Icon.jsx'
 import { Button, Slider, Switch, Segmented, SelectRow, Row, Check, NumberField, Stepper } from './components/ui.jsx'
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
+import { PLATE_SIZES, sizesFor, loadKindFor, barFor, loadFor, fmtPlate } from './lib/plates.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
 import { parseImport, mergeImport } from './lib/import-csv.js'
@@ -1577,6 +1578,45 @@ function SetClass({ set, onPick, close }) {
     <div className="small muted" style={{ marginTop: 10 }}>{t('Warm-up and invalid sets do not count for volume, records or progression.')}</div>
   </>
 }
+// Plates for the weight in front of you, and how this exercise is loaded. The gym's sizes are
+// one list for every exercise; the kind and the bar belong to this exercise only.
+function Plates({ exId, w }) {
+  const S = useStore(s => s.S)
+  const unit = S.unit === 'lb' ? 'lb' : 'kg'
+  const kind = loadKindFor(S, exId)
+  const bar = barFor(S, exId)
+  const load = loadFor(S, exId, w)
+  const have = sizesFor(S)
+  const setEq = patch => update(s => {
+    s.equipment = s.equipment || {}
+    s.equipment[exId] = { kind: loadKindFor(s, exId), ...(s.equipment[exId] || {}), ...patch }
+  })
+  const toggle = size => update(s => {
+    const cur = sizesFor(s)
+    s.plates = { ...(s.plates || {}), [unit]: cur.includes(size) ? cur.filter(x => x !== size) : [...cur, size].sort((a, b) => b - a) }
+  })
+  return <>
+    <h3>{t('Plates')}</h3>
+    <div className="small muted" style={{ marginBottom: 12 }}>{exName(exOr(exId))} · {fmtPlate(w)} {S.unit}</div>
+    {load && <div className="platesviz" data-testid="plates-stack">
+      {load.plates.length ? load.plates.map((p, i) => <span key={i} className="plate" style={{ '--h': Math.max(28, Math.min(64, 18 + p * 1.8)) + 'px' }}>{fmtPlate(p)}</span>)
+        : <span className="small muted">{t('Bar only')}</span>}
+      {load.perSide && load.plates.length > 0 && <span className="small muted">{t('per side')}</span>}
+      {load.missing > 0 && <span className="small" style={{ color: 'var(--orange)' }}>−{fmtPlate(load.missing)} {S.unit}</span>}
+    </div>}
+    <Segmented options={[{ value: 'bar', label: t('Bar') }, { value: 'single', label: t('One stack') }, { value: 'none', label: t('Off') }]}
+      value={kind} onChange={v => setEq({ kind: v })} />
+    {kind === 'bar' && <div style={{ marginTop: 12 }}>
+      <Stepper label={t('Bar ({0})', S.unit)} value={bar} step={unit === 'lb' ? 5 : 2.5} onChange={v => setEq({ bar: v })} />
+    </div>}
+    <h4 className="sec">{t('Plates in your gym')}</h4>
+    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+      {PLATE_SIZES[unit].map(size => <button key={size} className={'chip nocap' + (have.includes(size) ? ' on' : '')}
+        aria-pressed={have.includes(size)} onClick={() => toggle(size)}>{fmtPlate(size)}</button>)}
+    </div>
+  </>
+}
+export const platesSheet = (exId, w) => ui().openSheet(() => <Plates exId={exId} w={w} />)
 export const setClassSheet = (set, onPick) => ui().openSheet(close => <SetClass set={set} onPick={onPick} close={close} />)
 
 /* ============================ workout lifecycle ============================ */

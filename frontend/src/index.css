@@ -527,6 +527,13 @@ h4.sec{
 .chk:active{transform:scale(.9)}
 
 /* ------------------------------------------------------------- workout --- */
+.platesline{display:block;width:100%;text-align:left;background:none;border:0;padding:0 0 6px 32px;
+  margin-top:-2px;color:var(--label-2);font:inherit;font-size:13px;font-variant-numeric:tabular-nums}
+.platesviz{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:68px;margin-bottom:14px}
+.platesviz .plate{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:var(--h);
+  padding:0 5px;border-radius:6px;background:var(--surface-2);border:var(--hair) solid var(--sep);
+  font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.platesviz .small{margin-left:6px}
 .setmiss{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;
   padding:8px 12px;border-radius:var(--r-sm, 10px);background:var(--surface-2);color:var(--orange);font-size:14px}
 .setmiss button{background:none;border:0;color:var(--acc);font:inherit;font-weight:600;padding:4px 0;flex:none}

@@ -44,6 +44,12 @@ describe('merge3 — one side changed', () => {
     const r = merge3(base(), l, rm).state
     expect([r.restSec, r.lang]).toEqual([120, 'en'])
   })
+  it('equipment (plate loading per exercise) merges per exercise, and is absent until someone sets it', () => {
+    expect('equipment' in merge3(base(), base(), base()).state).toBe(false)
+    const l = base(); l.equipment = { '0025': { kind: 'bar', bar: 15 } }
+    const rm = base(); rm.equipment = { '0100': { kind: 'none' } }
+    expect(merge3(base(), l, rm).state.equipment).toEqual({ '0025': { kind: 'bar', bar: 15 }, '0100': { kind: 'none' } })
+  })
   it('exWeights merge per exercise', () => {
     const l = base(); l.exWeights['0025'] = { w: 42.5 }
     const rm = base(); rm.exWeights['0100'] = { w: 20 }

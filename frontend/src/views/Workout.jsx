@@ -8,7 +8,8 @@ import { fmtNum, fmtDate, todayISO, exCount, DAYN } from '../lib/format.js'
 import { beep, vibrate } from '../lib/sound.js'
 import { t, exName } from '../lib/i18n.js'
 import Media from '../components/Media.jsx'
-import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, saveTopWeight, finishWorkout, workoutCompleteSheet, confirmSheet, setClassSheet, swapExerciseSheet, supersetSheet } from '../sheets.jsx'
+import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, saveTopWeight, finishWorkout, workoutCompleteSheet, confirmSheet, setClassSheet, swapExerciseSheet, supersetSheet, platesSheet } from '../sheets.jsx'
+import { loadFor, fmtPlate } from '../lib/plates.js'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
 import { nextPrescription, applyPrescription } from '../lib/progression.js'
@@ -131,6 +132,13 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
       <button aria-label={t('Increase')} onClick={() => bump(s, i, col, 1)}><Icon name="plus" /></button>
     </div>
   )
+  // Plates for the set you are about to do: one quiet line under it, and only for equipment
+  // that takes plates. Tapping it is where the bar and the gym's plates are set.
+  const nextIdx = entry.sets.findIndex(s => !s.done)
+  const nextLoad = mode === 'reps' && nextIdx >= 0 ? loadFor(S, entry.id, entry.sets[nextIdx].w) : null
+  const platesText = nextLoad && (nextLoad.plates.length
+    ? nextLoad.plates.map(fmtPlate).join(' + ') + (nextLoad.perSide ? ' ' + t('per side') : '')
+    : t('Bar only')) + (nextLoad && nextLoad.missing > 0 ? ` (−${fmtPlate(nextLoad.missing)})` : '')
   return <>
     <Media ex={ex} key={entry.id} compact={compact} minimizable />
     <div className="row between" style={{ marginBottom: 6 }}>
@@ -163,7 +171,7 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
     <div className="card" style={{ marginTop: 10, marginBottom: 0 }}>
       {/* the header carries the same eff3 sizing as the rows, or the labels drift off their columns */}
       <div className={'sethead' + (col3 ? ' eff3' : '')}><span className="n-sp" /><span className="w-sp">{col1.hd}</span>{col2 && <span className="r-sp">{col2.hd}</span>}{col3 && <span className="eff-sp">{col3.hd}</span>}{timed && <span className="ck-sp" />}<span className="ck-sp" /></div>
-      {entry.sets.map((s, i) => <div key={i} className={'setrow' + (s.done ? ' done' : '') + (col3 ? ' eff3' : '')}>
+      {entry.sets.map((s, i) => [<div key={i} className={'setrow' + (s.done ? ' done' : '') + (col3 ? ' eff3' : '')}>
         {/* The set number doubles as the classification control: a warm-up or a set that went
             wrong is the exception, so it costs a tap to say so and nothing at all not to. The
             marker replaces the number only when there is something to say. */}
@@ -184,7 +192,8 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
             and only a *completed working* set can show it, so a heavy warm-up stays quiet. */}
         {isPRSet(S, prBase, i) && <span className="setpr" data-testid="set-pr" title={t('New PR:')}><Icon name="trophy" /></span>}
         <Check checked={s.done} onChange={() => onToggle(i)} />
-      </div>)}
+      </div>, i === nextIdx && platesText && <button key={'pl' + i} className="platesline" data-testid="plates-line"
+        onClick={() => platesSheet(entry.id, s.w)}>{platesText}</button>])}
       {missing > 0 && <div className="setmiss" data-testid="sets-missing">
         <span>{missing === 1 ? t('1 working set missing') : t('{0} working sets missing', missing)}</span>
         <button className="link" onClick={onAddSet}>+ {t('Add set')}</button>
