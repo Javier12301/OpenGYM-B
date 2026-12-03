@@ -527,6 +527,11 @@ h4.sec{
 .chk:active{transform:scale(.9)}
 
 /* ------------------------------------------------------------- workout --- */
+.setadvice{display:flex;align-items:center;gap:6px;padding:0 0 6px 32px;margin-top:-2px;
+  color:var(--label-2);font-size:13px;font-variant-numeric:tabular-nums}
+.setadvice .link{background:none;border:0;padding:4px 0;color:var(--acc);font:inherit;font-weight:600}
+.setadvice .more{margin-left:auto;background:none;border:0;color:var(--label-2);font-size:18px;
+  width:36px;height:28px;line-height:1}
 .platesline{display:block;width:100%;text-align:left;background:none;border:0;padding:0 0 6px 32px;
   margin-top:-2px;color:var(--label-2);font:inherit;font-size:13px;font-variant-numeric:tabular-nums}
 .platesviz{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:68px;margin-bottom:14px}
@@ -987,6 +992,9 @@ body.kbd #timer,body.kbd #tabbar{display:none}
 /* The done state still wins over a classification tint — a checked-off row reads as checked
    off first, whatever kind of set it was. */
 .setrow.done .n-cls { background: var(--acc); color: var(--on-acc); }
+/* Except Incompleta: it is marked on its own when the reps come up short, and a ✗ on the
+   "went fine" green would contradict itself. */
+.setrow.done .n-cls.failed { background: var(--yellow); color: #000; }
 
 /* ---- personal-record marker on a live set row ---- */
 .setrow .setpr { display: flex; align-items: center; color: var(--yellow); font-size: .85rem; }

@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { exOr } from '../lib/exercises.js'
-import { fmtSec, setNumbers, missingWorkingSets, effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, sideReps, repStep, EFFORT, effortOf, stepEffort, capEffort, setTypeOf, setResultOf, isPRSet, repRange, dropsOf } from '../lib/history.js'
+import { fmtSec, setNumbers, missingWorkingSets, effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, sideReps, repStep, EFFORT, effortOf, stepEffort, capEffort, setTypeOf, setResultOf, isPRSet, repRange, dropsOf, shortfall, missAdvice } from '../lib/history.js'
 import { fmtNum, fmtDate, todayISO, exCount, DAYN } from '../lib/format.js'
 import { beep, vibrate } from '../lib/sound.js'
 import { t, exName } from '../lib/i18n.js'
 import Media from '../components/Media.jsx'
-import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, saveTopWeight, finishWorkout, workoutCompleteSheet, confirmSheet, setClassSheet, swapExerciseSheet, supersetSheet, platesSheet } from '../sheets.jsx'
+import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, saveTopWeight, finishWorkout, workoutCompleteSheet, confirmSheet, setClassSheet, swapExerciseSheet, supersetSheet, platesSheet, missMoreSheet } from '../sheets.jsx'
 import { loadFor, fmtPlate } from '../lib/plates.js'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
@@ -157,6 +157,22 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
       <button aria-label={t('Increase')} onClick={() => dropAt(i, j, { [f]: Math.round(((d[f] || 0) + (f === 'w' ? step : 1)) * 100) / 100 })}><Icon name="plus" /></button>
     </div>
   )
+  // After a short set: one muted line under the most recent checked set, gone as soon as the
+  // next one is checked. A suggestion, never applied on its own.
+  const lastDone = entry.sets.reduce((k, x, j) => (x.done ? j : k), -1)
+  const advice = mode === 'reps' && lastDone >= 0 ? missAdvice(entry, lastDone, S.unit) : null
+  const ahead = advice ? entry.sets.map((x, j) => j).filter(j => j > lastDone && !entry.sets[j].done) : []
+  const lowerAhead = w => ahead.forEach(j => onField(j, 'w', w))
+  const trailing = () => { let n = 0; for (let j = entry.sets.length - 1; j > lastDone && !entry.sets[j].done; j--) n++; return n }
+  const adviceLine = advice && <div className="setadvice" data-testid="set-advice" key="advice">
+    <span>{t('−{0} reps', advice.miss)}</span>
+    {ahead.length > 0 && advice.kind === 'keep' && <span>· {t('keep the weight')}</span>}
+    {ahead.length > 0 && advice.kind === 'lower' && <button className="link" data-testid="advice-lower" onClick={() => lowerAhead(advice.w)}>{t('Lower to {0} {1}', fmtPlate(advice.w), S.unit)}</button>}
+    <button className="more" aria-label={t('More')} data-testid="advice-more"
+      onClick={() => missMoreSheet(
+        !(bw && !added) ? () => setDrops(lastDone, [...dropsOf(entry.sets[lastDone]), { w: Math.max(0, Math.round((entry.sets[lastDone].w || 0) * 0.8 / step) * step), r: advice.miss }]) : null,
+        trailing() > 0 ? () => { for (let n = trailing(); n > 0; n--) onRemoveSet() } : null)}>⋯</button>
+  </div>
   return <>
     <Media ex={ex} key={entry.id} compact={compact} minimizable />
     <div className="row between" style={{ marginBottom: 6 }}>
@@ -218,7 +234,7 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
         {col3 && <span className="eff-sp" />}
         {timed && <span className="ck-sp" />}
         <button className="iconbtn dropx" aria-label={t('Remove drop')} onClick={() => setDrops(i, dropsOf(s).filter((_, k) => k !== j))}><Icon name="xmark" /></button>
-      </div>), i === nextIdx && platesText && <button key={'pl' + i} className="platesline" data-testid="plates-line"
+      </div>), i === lastDone && adviceLine, i === nextIdx && platesText && <button key={'pl' + i} className="platesline" data-testid="plates-line"
         onClick={() => platesSheet(entry.id, s.w)}>{platesText}</button>])}
       {missing > 0 && <div className="setmiss" data-testid="sets-missing">
         <span>{missing === 1 ? t('1 working set missing') : t('{0} working sets missing', missing)}</span>
@@ -321,6 +337,14 @@ function ActiveWorkout() {
     let askTop = false, exJustDone = false, workoutDone = false, unitJustDone = false
     mutEntry(idx, e => {
       e.sets[i].done = !e.sets[i].done
+      // Short of the rep floor reads as Incompleta the moment it is checked off — the one thing
+      // applied without asking, and undone by unchecking or from the set's menu. Unchecking a
+      // short set drops the mark so a corrected rep count is judged again.
+      const s = e.sets[i]
+      if (m === 'reps' && shortfall(e, i) > 0) {
+        if (s.done && setResultOf(s) === 'completed') s.result = 'failed'
+        else if (!s.done && setResultOf(s) === 'failed') delete s.result
+      }
       if (e.sets[i].done) {
         beep(S.sound, 1040, 0.12); vibrate(30)
         const isLastExInUnit = idx === unit[unit.length - 1]

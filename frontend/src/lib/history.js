@@ -94,7 +94,9 @@ const effortTail = s => {
 // sheet, the workout summary and the exported log all go through here.
 const classTail = s => {
   const r = setResultOf(s)
-  if (r !== 'completed') return ` [${r}]`
+  // The same marks the set rows use: ✗ for a set short of its target, words only for the rare one.
+  if (r === 'failed') return ' ✗'
+  if (r === 'invalid') return ' (' + t('invalid') + ')'
   return setTypeOf(s) === 'warmup' ? ' (' + t('warm-up') + ')' : ''
 }
 
@@ -186,6 +188,44 @@ export const countsForProgress = countsForVolume
 // A record has to be a working set that actually met its target. A warm-up is light by
 // definition, and neither a failed nor an invalid set is a performance worth recording.
 export const countsForPR = s => setTypeOf(s) === 'working' && setResultOf(s) === 'completed'
+
+// Actual reps against the target (Fase 3). The floor of set i is its own plan row when the
+// exercise has one, else the bottom of the exercise's range — computed, never stored, so every
+// set ever logged can be read against it and nothing had to be migrated.
+export function repFloorAt(entry, i) {
+  const cfg = { ...((entry && entry.target) || {}), id: entry && entry.id }
+  if (modeOf(cfg) !== 'reps') return 0
+  if (hasSetPlan(cfg)) {
+    const row = planRows(cfg)[i]
+    if (row) return row.repsMin > 0 ? row.repsMin : (row.reps || 0)
+  }
+  return repRange(cfg).min
+}
+/** Reps a working set fell short of its floor by; 0 when it made it or has no target. */
+export function shortfall(entry, i) {
+  const s = entry && entry.sets && entry.sets[i]
+  if (!s || setTypeOf(s) !== 'working' || s.r == null) return 0
+  const floor = repFloorAt(entry, i)
+  return floor > 0 ? Math.max(0, floor - (s.r || 0)) : 0
+}
+/**
+ * What to do after a set came up short, the way a coach would autoregulate: a rep or two is a
+ * normal off set, keep the weight; three or more says the load is wrong today, so the weight
+ * that set itself predicts for the floor (Epley, rounded down to a loadable step).
+ * → null | { miss, kind: 'keep' | 'lower' | 'note', w? }   ('note': nothing to lower)
+ */
+export function missAdvice(entry, i, unit) {
+  const miss = shortfall(entry, i)
+  if (!miss) return null
+  const s = entry.sets[i]
+  if (!(s.w > 0)) return { miss, kind: 'note' }
+  if (miss <= 2) return { miss, kind: 'keep' }
+  const step = unit === 'lb' ? 5 : 2.5
+  const floor = repFloorAt(entry, i)
+  let w = Math.floor(s.w * (1 + (s.r || 0) / 30) / (1 + floor / 30) / step) * step
+  if (w >= s.w) w = s.w - step
+  return { miss, kind: 'lower', w: Math.max(0, Math.round(w * 100) / 100) }
+}
 
 /** Row labels for a list of sets: warm-ups read "W" and working sets are numbered on their own,
  *  so one warm-up gives W, 1, 2 instead of W, 2, 3. */

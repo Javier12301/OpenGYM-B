@@ -1623,6 +1623,19 @@ function Plates({ exId, w }) {
   </>
 }
 export const platesSheet = (exId, w) => ui().openSheet(() => <Plates exId={exId} w={w} />)
+// The two less common answers to a short set, one tap each. Shown only when they apply.
+export const missMoreSheet = (onDrop, onEnd) => ui().openSheet(close => <>
+  <div className="sect-b">
+    {onDrop && <button className="lrow tap" data-testid="advice-drop" onClick={() => { onDrop(); close() }}>
+      <span className="lrow-i" style={{ '--tint': 'var(--teal)' }}><Icon name="arrowDown" /></span>
+      <span className="lrow-m"><span className="lrow-t">{t('Finish with a drop')}</span></span>
+    </button>}
+    {onEnd && <button className="lrow tap" data-testid="advice-end" onClick={() => { onEnd(); close() }}>
+      <span className="lrow-i" style={{ '--tint': 'var(--orange)' }}><Icon name="flag" /></span>
+      <span className="lrow-m"><span className="lrow-t">{t('End this exercise')}</span></span>
+    </button>}
+  </div>
+</>)
 export const setClassSheet = (set, onPick, onDrop) => ui().openSheet(close => <SetClass set={set} onPick={onPick} onDrop={onDrop} close={close} />)
 
 /* ============================ workout lifecycle ============================ */
