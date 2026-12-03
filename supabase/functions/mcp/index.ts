@@ -63,7 +63,7 @@ Writing changes only routines and plans, never workouts.
 - create_routines adds new routines to a folder and, if days are given, to a new plan. It never makes that plan active; the user switches plans in the app.
 - update_routine changes one routine, keeping its id and history. To edit, call get_routine first and send back the whole routine with your changes and the version get_routine gave you. If it answers "stale", the routine changed meanwhile (usually on the phone): get it again and reapply your edit; never resend the old copy.
 - For both, call get_routine_format once to get the exact format and the list of exercise names that are guaranteed to resolve. If a name does not resolve, call search_exercises and retry with an exact name. Never invent exercises.
-- Every write returns a change_id. undo_change reverts it while the routine is still untouched since then. list_recent_changes shows earlier writes.
+- Every write returns a change_id, an undo too. undo_change reverts it while what it wrote is still untouched since then (undoing an undo redoes the change; undoing create_routines removes what it added). list_recent_changes shows earlier writes.
 - Before writing, tell the user what you will change.
 
 Changes reach the phone on its next sync. If the user edited the same routine on the phone, the phone's version wins and yours is kept as a copy marked "(conflicto)".`
@@ -112,7 +112,7 @@ function write(ctx: Ctx, tool: string, run: (S: any) => { state: any; change: an
         p_change: out.change, p_undo_of: undoOf
       })
       if (error) throw new Error(`mcp_write: ${error.message}`)
-      if (data?.status === 'ok') return text({ ...out.summary, saved: true, change_id: undoOf ? null : requestId })
+      if (data?.status === 'ok') return text({ ...out.summary, saved: true, change_id: requestId })
       if (data?.status === 'mcp_disabled') return fail('mcp_disabled', 'The MCP is turned off for this account.')
       if (data?.status !== 'conflict') throw new Error(`mcp_write status ${data?.status}`)
     }
@@ -163,7 +163,7 @@ function buildServer(ctx: Ctx) {
   }, () => read(ctx, S => T.overview(S)))
 
   server.registerTool('list_workouts', {
-    description: 'Logged workouts, newest first, with every completed set (w = weight, r = reps, rir/rpe = effort, drops = drop sets). Paged.',
+    description: 'Logged workouts, newest first, with every completed set (w = weight, r = reps, rir/rpe = effort, drops = drop sets), the routineId and, when the app recorded it, each exercise\'s target for that day. Dates are YYYY-MM-DD; from must not be after to. Paged.',
     inputSchema: z.object({
       from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('First date, YYYY-MM-DD'),
       to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Last date, YYYY-MM-DD'),
@@ -174,7 +174,7 @@ function buildServer(ctx: Ctx) {
   }, args => read(ctx, S => T.listWorkouts(S, args)))
 
   server.registerTool('get_exercise_progress', {
-    description: 'Progress for one exercise (name or id): recent sessions against their target, estimated 1RM (Epley) over time, misses in a row, and the next prescription the app would give.',
+    description: 'Progress for one exercise (name or id): recent sessions (oldest first) with every working set, judged only against a target that session really had (hitTarget null for substitutes and sessions with no known target); estimated 1RM (Epley); misses in a row at the current weight; and the next prescription the app would give in each routine that has the exercise, the active plan\'s first.',
     inputSchema: z.object({ exercise: z.string().min(1).max(80), limit: z.number().int().min(1).max(30).default(12) }),
     annotations: ro
   }, args => read(ctx, S => T.exerciseProgress(S, args)))
@@ -185,12 +185,12 @@ function buildServer(ctx: Ctx) {
   }, () => read(ctx, S => T.listRoutines(S)))
 
   server.registerTool('get_routine', {
-    description: 'One routine in the opengym_routine format; edit it and send it back with update_routine.',
+    description: 'One routine in the opengym_routine format, with its version; edit it and send it back with update_routine. "current" shows, per exercise, the template weight (the planned starting weight) next to the last weight actually lifted and the app\'s next prescription: the app prescribes from history when a workout starts, so a template weight below what the user lifts is normal.',
     inputSchema: z.object({ id: z.string().min(1).max(64) }), annotations: ro
   }, args => read(ctx, S => T.getRoutine(S, args)))
 
   server.registerTool('search_exercises', {
-    description: 'Search the exercise catalogue and the user\'s own exercises by words (English or Spanish). "available" is false when the user lacks that equipment.',
+    description: 'Search the exercise catalogue and the user\'s own exercises by words (English or Spanish), best match first: exercises the user trains (usedByYou), then the whole phrase. nameEs is the Spanish name of common exercises. "available" appears only if the user set their equipment, and is false when they lack it.',
     inputSchema: z.object({ query: z.string().min(1).max(80), limit: z.number().int().min(1).max(20).default(10) }),
     annotations: ro
   }, args => read(ctx, S => T.searchExercises(S, args)))
@@ -211,7 +211,7 @@ function buildServer(ctx: Ctx) {
     return text({
       changes: (data || []).map(c => ({
         change_id: c.request_id, tool: c.tool, at: c.created_at, undone: !!c.undone_at,
-        routines: (c.change?.after?.routines || []).map((r: { name: string }) => r.name)
+        routines: ((c.change?.after?.routines?.length ? c.change.after.routines : c.change?.before?.routines) || []).map((r: { name: string }) => r.name)
       }))
     })
   }))
@@ -237,7 +237,7 @@ function buildServer(ctx: Ctx) {
     if (error) throw new Error(error.message)
     if (!data) return fail('unknown_change', 'No change with that change_id. See list_recent_changes.')
     if (data.undone_at) return fail('already_undone', 'That change was already undone.')
-    return write(ctx, 'undo_change', S => ({ ...T.undoChange(S, data.change), change: null }), change_id)
+    return write(ctx, 'undo_change', S => T.undoChange(S, data.change), change_id)
   }))
 
   return server

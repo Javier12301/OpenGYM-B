@@ -158,6 +158,21 @@ export function stallCount(sessions) {
   return n
 }
 
+// Misses in a row at the load of the last session (its weight, or its held time). A deload or a
+// step up starts a fresh count: counting every miss since the last good session made the run that
+// triggered one deload trigger another every session after it, a spiral down to the bar.
+function stallsAtLoad(sessions, mode) {
+  const last = sessions[sessions.length - 1]
+  let n = 0
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    const s = sessions[i]
+    if (s.ok) break
+    if (mode === 'time' ? s.goal !== last.goal : s.weight !== last.weight) break
+    n++
+  }
+  return n
+}
+
 /**
  * The next prescription for one exercise.
  *
@@ -177,7 +192,7 @@ export function nextPrescription(S, cfg, routine) {
   const last = sessions[sessions.length - 1]
   if (!last) return { policy, kind: 'first', why: ['Nothing logged yet — this session sets the baseline.'] }
 
-  const stalls = stallCount(sessions)
+  const stalls = stallsAtLoad(sessions, mode)
   const deloadAt = DELOAD_AFTER[policy] || 3
 
   if (mode === 'time') {

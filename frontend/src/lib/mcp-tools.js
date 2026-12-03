@@ -22,12 +22,13 @@
 
 import { EXIDX, registerCustom, allExercises } from './exercises.js'
 import { matchesExerciseQuery } from './search.js'
-import { matchExercise } from './import-csv.js'
+import { matchExercise, wordsOf } from './import-csv.js'
+import { LLM_CATALOG } from './llm-catalog.js'
 import { draftFromImport, draftFromEdit, commitDraft, pendingCount, routineToLlm } from './draft.js'
 import { migratePlans, activePlan } from './plans.js'
-import { sessionsFor, stallCount, nextPrescription } from './progression.js'
+import { readSession, nextPrescription } from './progression.js'
 import { e1rmSeries } from './onerm.js'
-import { modeOf } from './history.js'
+import { modeOf, countsForProgress } from './history.js'
 import { canon } from './sync-merge.js'
 import { llmPrompt } from './llm-prompt.js'
 import { WEEK_ORDER } from './format.js'
@@ -71,6 +72,7 @@ const routineName = (S, id) => {
   const r = (S.routines || []).find(x => x.id === id)
   return r ? r.name : null
 }
+const weekIds = week => Object.fromEntries(WEEK_ORDER.filter(d => week && week[d]).map(d => [DAY[d], week[d]]))
 const weekNames = (S, week) =>
   Object.fromEntries(WEEK_ORDER.filter(d => week && week[d]).map(d => [DAY[d], routineName(S, week[d]) || week[d]]))
 
@@ -88,7 +90,7 @@ export function overview(S) {
     unit: S.unit || 'kg',
     effortScale: S.effort || null,
     workouts: { total: ws.length, first: ws[0]?.d || null, last: ws[ws.length - 1]?.d || null, last7days: since(7), last28days: since(28) },
-    activePlan: plan ? { id: plan.id, name: plan.name, week: weekNames(S, plan.week) } : null,
+    activePlan: plan ? { id: plan.id, name: plan.name, week: weekNames(S, plan.week), weekIds: weekIds(plan.week) } : null,
     plans: (S.plans || []).map(p => ({ id: p.id, name: p.name, active: p.id === plan?.id })),
     routines: (S.routines || []).length,
     equipment: Array.isArray(S.gear) ? S.gear : 'all',
@@ -112,7 +114,16 @@ function setOut(s) {
   return o
 }
 
+const TARGET_KEYS = ['sets', 'reps', 'repsMin', 'repsMax', 'weight', 'sec', 'min']
+const targetOut = t => {
+  if (!t || typeof t !== 'object') return null
+  const o = {}
+  TARGET_KEYS.forEach(k => { if (t[k] != null && t[k] !== '') o[k] = t[k] })
+  return Object.keys(o).length ? o : null
+}
+
 export function listWorkouts(S, { from, to, limit = 20, offset = 0 } = {}) {
+  if (from && to && from > to) throw new ToolError('bad_range', `"from" (${clip(from, 10)}) is after "to" (${clip(to, 10)}).`)
   const n = Math.min(Math.max(1, limit | 0), LIMITS.workoutsPerPage)
   const all = (S.workouts || [])
     .filter(w => (!from || w.d >= from) && (!to || w.d <= to))
@@ -126,12 +137,14 @@ export function listWorkouts(S, { from, to, limit = 20, offset = 0 } = {}) {
       id: w.id,
       date: w.d,
       routine: w.name || routineName(S, w.routineId) || null,
+      routineId: w.routineId || null,
       minutes: w.start && w.end ? Math.round((w.end - w.start) / 60000) : null,
       volume: w.vol != null ? Math.round(w.vol) : null,
       exercises: (w.entries || []).map(e => ({
         id: e.id,
         name: exName(e.id),
         sets: (e.sets || []).filter(s => s.done).map(setOut),
+        ...(targetOut(e.target) ? { target: targetOut(e.target) } : {}),
         ...(e.substituted ? { substitutedFor: exName(e.plannedId) } : {})
       }))
     }))
@@ -149,24 +162,62 @@ export function resolveExercise(S, ref) {
   return matchExercise(q)
 }
 
+const byDate = (a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : (a.start || 0) - (b.start || 0))
+const inActivePlan = S => new Set(Object.values((activePlan(S) || {}).week || {}))
+
+/**
+ * One exercise's sessions as the user did them, each judged only against a target it really had:
+ * its own recorded target, else the plan of the routine that workout was. A substitute, or a
+ * session with no known target, is not judged (hitTarget null) and never counts as a miss.
+ */
+function sessionsOf(S, id) {
+  return (S.workouts || []).slice().sort(byDate).flatMap(w => {
+    const e = (w.entries || []).find(x => x.id === id)
+    if (!e || !(e.sets || []).some(s => s.done)) return []
+    const r = (S.routines || []).find(x => x.id === w.routineId)
+    const cfg = e.target || (r && (r.ex || []).find(x => x.id === id)) || null
+    const s = readSession(e, cfg || {})
+    const judged = !e.substituted && !!cfg && s.goal > 0
+    const sets = (e.sets || []).filter(x => x.done && countsForProgress(x))
+      .map(x => (s.mode === 'time' ? { w: x.w || 0, sec: x.sec || 0 } : { w: x.w || 0, r: x.r || 0 }))
+    return [{
+      date: w.d, routine: w.name || routineName(S, w.routineId) || null, routineId: w.routineId || null,
+      sets, goal: judged ? s.goal : null, hitTarget: judged ? !!s.ok : null, weight: s.weight,
+      ...(e.substituted ? { substitutedFor: exName(e.plannedId) } : {})
+    }]
+  })
+}
+
 export function exerciseProgress(S, { exercise, limit = 12 } = {}) {
   const id = resolveExercise(S, exercise)
   if (!id) throw new ToolError('unknown_exercise', `No exercise matches "${clip(exercise)}".`, { suggestions: searchExercises(S, { query: exercise, limit: 5 }).results })
   const n = Math.min(Math.max(1, limit | 0), LIMITS.progressSessions)
-  const routine = (S.routines || []).find(r => (r.ex || []).some(e => e.id === id))
-  const cfg = routine ? routine.ex.find(e => e.id === id) : null
-  const sessions = sessionsFor(S, id, cfg)
+  const active = inActivePlan(S)
+  // Every routine that has this exercise, the active plan's first: each has its own prescription.
+  const routines = (S.routines || []).filter(r => (r.ex || []).some(e => e.id === id))
+    .sort((a, b) => Number(active.has(b.id)) - Number(active.has(a.id)))
+  const sessions = sessionsOf(S, id)
+  // Misses in a row among judged sessions, at the last judged weight (as the progression counts them).
+  const judged = sessions.filter(x => x.hitTarget !== null)
+  let missed = 0
+  for (let i = judged.length - 1; i >= 0 && !judged[i].hitTarget && judged[i].weight === judged[judged.length - 1].weight; i--) missed++
+  const prescriptions = routines.map(r => {
+    const cfg = r.ex.find(e => e.id === id)
+    const p = nextPrescription(S, cfg, r)
+    return {
+      routineId: r.id, routine: r.name, inActivePlan: active.has(r.id), kind: p.kind,
+      ...(p.kind !== 'off' ? { weight: p.weight, reps: p.reps, sets: p.sets, seconds: p.sec } : {}), policy: p.policy
+    }
+  })
   const e1rm = e1rmSeries(S, id)
-  const next = cfg ? nextPrescription(S, cfg, routine) : null
   return {
-    id, name: exName(id), unit: S.unit || 'kg', mode: modeOf(cfg || { id }),
+    id, name: exName(id), unit: S.unit || 'kg', mode: modeOf((routines[0] && routines[0].ex.find(e => e.id === id)) || { id }),
     sessionsLogged: sessions.length,
-    missedInARow: stallCount(sessions),
-    recentSessions: sessions.slice(-n).map(s => ({ date: s.d, weight: s.weight, reps: s.reps, held: s.held, goal: s.goal, hitTarget: s.ok })),
+    missedInARow: missed,
+    recentSessions: sessions.slice(-n).map(({ weight, ...x }) => x),
     estimated1RM: e1rm.slice(-n).map(p => ({ date: p.d, e1rm: p.y, fromSet: `${p.w} x ${p.r}` })),
-    nextPrescription: next && next.kind !== 'off'
-      ? { routine: routine.name, kind: next.kind, weight: next.weight, reps: next.reps, sets: next.sets, seconds: next.sec, policy: next.policy }
-      : null
+    nextPrescription: prescriptions.find(p => p.kind !== 'off') || null,
+    prescriptions
   }
 }
 
@@ -198,18 +249,61 @@ export function routineVersion(S, r) {
 export function getRoutine(S, { id } = {}) {
   const r = (S.routines || []).find(x => x.id === id)
   if (!r) throw new ToolError('unknown_routine', `No routine with id "${clip(id)}". Call list_routines for the ids.`)
-  return { id: r.id, version: routineVersion(S, r), folder: r.group || null, routine: routineToLlm(r, S.unit || 'kg') }
+  // The template holds the routine's planned (starting) numbers; what the user lifts now comes from
+  // the history, and the app prescribes from it when a workout starts. Both, so neither is mistaken
+  // for the other. Not part of the document update_routine takes back.
+  const current = (r.ex || []).map(e => {
+    const last = sessionsOf(S, e.id).filter(x => !x.substitutedFor).pop()
+    const p = nextPrescription(S, e, r)
+    return {
+      exercise: exName(e.id), templateWeight: e.weight ?? null,
+      lastWorkingWeight: last ? Math.max(0, ...last.sets.map(x => x.w || 0)) : null, lastDate: last ? last.date : null,
+      next: p.kind === 'off' ? null : { kind: p.kind, weight: p.weight, reps: p.reps }
+    }
+  })
+  return { id: r.id, version: routineVersion(S, r), folder: r.group || null, routine: routineToLlm(r, S.unit || 'kg'), current }
 }
 
+// Spanish names of the curated catalogue (the one the app's AI prompt uses), by English name.
+const fold = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+const ES = new Map(LLM_CATALOG.map(c => [c.n, c.es]))
+
+/**
+ * Exercises matching a query, best first: ones the user trains, then the whole phrase in the name
+ * (English, or the Spanish name of a common exercise), then common ones, then shorter names.
+ */
 export function searchExercises(S, { query, limit = 10 } = {}) {
   const n = Math.min(Math.max(1, limit | 0), LIMITS.searchResults)
   const gear = Array.isArray(S.gear) ? new Set(S.gear) : null
+  const used = {}
+  ;(S.workouts || []).forEach(w => (w.entries || []).forEach(e => { used[e.id] = (used[e.id] || 0) + 1 }))
+  ;(S.routines || []).forEach(r => (r.ex || []).forEach(e => { used[e.id] = (used[e.id] || 0) + 1 }))
+  const q = fold(query).trim()
+  const qWords = q.split(/\s+/).filter(Boolean)
+  const phrase = wordsOf(query).join(' ')
+  const esHit = e => { const es = fold(ES.get(e.n)); return !!es && qWords.length > 0 && qWords.every(w => es.includes(w)) }
+  const score = e => {
+    const name = fold(e.n)
+    const es = fold(ES.get(e.n))
+    let v = 0
+    if (used[e.id]) v += 1000 + Math.min(used[e.id], 100)
+    if (name.includes(q) || (phrase && wordsOf(e.n).join(' ').includes(phrase))) v += 300
+    if (es && (es === q || es.startsWith(q))) v += 300
+    else if (es && es.includes(q)) v += 200
+    if (ES.has(e.n)) v += 100
+    if (phrase && phrase.split(' ').every(w => wordsOf(e.n).includes(w))) v += 50
+    return v - name.length / 100
+  }
   const results = allExercises(S)
-    .filter(e => matchesExerciseQuery(e, query))
+    .filter(e => matchesExerciseQuery(e, query) || esHit(e))
+    .map(e => ({ e, v: score(e) }))
+    .sort((a, b) => b.v - a.v)
     .slice(0, n)
-    .map(e => ({
-      id: e.id, name: e.n, bodyPart: e.bp || null, target: e.tg || null, equipment: e.eq || null,
+    .map(({ e }) => ({
+      id: e.id, name: e.n, ...(ES.has(e.n) ? { nameEs: ES.get(e.n) } : {}),
+      bodyPart: e.bp || null, target: e.tg || null, equipment: e.eq || null,
       ...(e.custom ? { custom: true } : {}),
+      ...(used[e.id] ? { usedByYou: true } : {}),
       ...(gear && e.eq && e.eq !== 'body weight' && !e.custom ? { available: gear.has(e.eq) } : {})
     }))
   return { results }
@@ -324,6 +418,21 @@ export function updateRoutine(S, { id, routine: input, version } = {}) {
 export function undoChange(S, change) {
   if (!change || !change.after) throw new ToolError('unknown_change', 'No such change.')
   const routines = S.routines || []
+  // Re-adding what an undo removed: only if none of it exists again (ids are never reused).
+  if (change.tool === 'remove_routines') {
+    const back = change.before.routines || []
+    const plan = change.before.plan || null
+    if (back.some(r => routines.some(x => x.id === r.id)) || (plan && (S.plans || []).some(p => p.id === plan.id))) {
+      throw new ToolError('changed_since', 'Those routines exist again, so they are not re-added.')
+    }
+    S.routines = [...routines, ...back.map(r => structuredClone(r))]
+    if (plan) S.plans = [...(S.plans || []), structuredClone(plan)]
+    return {
+      state: S,
+      change: { tool: 'create_routines', routineIds: back.map(r => r.id), planId: plan ? plan.id : null, before: { routines: [] }, after: { routines: back, plan } },
+      summary: { restored: back.map(r => r.name), plan: plan ? plan.name : null }
+    }
+  }
   const touched = (change.after.routines || []).map(a => ({ a, cur: routines.find(r => r.id === a.id) }))
   const drifted = touched.filter(({ a, cur }) => !cur || canon(cur) !== canon(a))
   if (drifted.length) {
@@ -331,8 +440,14 @@ export function undoChange(S, change) {
   }
   if (change.tool === 'update_routine') {
     const prev = change.before.routines[0]
+    const now = snapshot(touched[0].cur)
     S.routines = routines.map(r => (r.id === prev.id ? structuredClone(prev) : r))
-    return { state: S, summary: { restored: prev.name } }
+    // Recorded like an edit back to `prev`, so undoing the undo puts `now` back.
+    return {
+      state: S,
+      change: { tool: 'update_routine', routineIds: [prev.id], planId: null, before: { routines: [now] }, after: { routines: [snapshot(prev)] } },
+      summary: { restored: prev.name }
+    }
   }
   if (change.tool === 'create_routines') {
     const ids = new Set(touched.map(t => t.a.id))
@@ -344,9 +459,14 @@ export function undoChange(S, change) {
     if (plan && (S.activePlanId === plan.id || canon(plan) !== canon(change.after.plan))) {
       throw new ToolError('changed_since', 'The plan was activated or edited after it was created, so it is kept.')
     }
+    const removed = touched.map(t => snapshot(t.cur))
     S.routines = routines.filter(r => !ids.has(r.id))
     if (plan) S.plans = S.plans.filter(p => p.id !== plan.id)
-    return { state: S, summary: { removed: touched.map(t => t.a.name), plan: plan ? plan.name : null } }
+    return {
+      state: S,
+      change: { tool: 'remove_routines', routineIds: [...ids], planId: plan ? plan.id : null, before: { routines: removed, plan: plan ? structuredClone(plan) : null }, after: { routines: [], plan: null } },
+      summary: { removed: touched.map(t => t.a.name), plan: plan ? plan.name : null }
+    }
   }
   throw new ToolError('unknown_change', 'This change cannot be undone.')
 }

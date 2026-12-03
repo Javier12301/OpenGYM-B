@@ -137,6 +137,13 @@ describe('linear progression', () => {
     expect(DELOAD_AFTER.linear).toBe(3)
   })
 
+  it('after a deload, misses at the new weight start a fresh count (no deload spiral)', () => {
+    const rows = [[60, 5, 5, 3], [60, 5, 4, 4], [60, 5, 5, 4], [55, 5, 5, 4]]
+    const p = nextPrescription(hist(LIFT, rows), cfg)
+    expect(p.kind).toBe('hold')
+    expect(p.weight).toBe(55)
+  })
+
   it('a good session in between clears the stall', () => {
     const p = nextPrescription(hist(LIFT, [[60, 5, 5, 3], [60, 5, 5, 5], [60, 5, 5, 3]]), cfg)
     expect(p.kind).toBe('hold')
@@ -302,6 +309,13 @@ describe('double progression', () => {
   it('never asks for more than the top of the range', () => {
     const p = nextPrescription(hist(LIFT, [[40, 12, 12, 11]], { sets: 3, reps: 12 }), cfg)
     expect(p.reps).toBeLessThanOrEqual(12)
+  })
+
+  it('does not deload again right after a deload', () => {
+    const rows = [[40, 9, 9, 9], [40, 9, 9, 9], [40, 9, 9, 9], [35, 9, 9, 9]]
+    const p = nextPrescription(hist(LIFT, rows, { sets: 3, reps: 12 }), cfg)
+    expect(p.kind).toBe('hold')
+    expect(p.weight).toBe(35)
   })
 
   it('deloads after a run of stalls and restarts at the bottom of the range', () => {

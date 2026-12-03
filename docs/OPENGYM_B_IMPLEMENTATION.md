@@ -578,6 +578,35 @@ Pasos originales:
 - Datos: `undo_change`, o el `before` de `mcp_changes`, o el respaldo.
 - No hace falta una APK nueva.
 
+**Primera prueba real (2026-12-03, Claude con datos del dueño).** Funcionó de punta a punta:
+`version`/`stale`, `unresolved` con sugerencias, undo con `changed_since`. Bugs encontrados y
+arreglados (test primero):
+1. Nombres mal codificados en el catálogo de upstream (`sled 45в°` → `sled 45°`, 4 nombres). Las
+   rutinas y entrenos guardan ids, así que no hay datos para migrar. La app lo ve con la próxima APK.
+2. y 3. Búsqueda sin ranking (cortaba en orden alfabético) → primero lo que el usuario entrena, después
+   la frase completa (en inglés o el nombre en español del catálogo curado), después lo común. Agrega
+   `nameEs` y `usedByYou`. `available` solo existe si el usuario configuró su equipamiento (ahora la
+   descripción lo dice).
+4. y 5. `get_exercise_progress` tomaba la primera rutina con el ejercicio (de un plan inactivo) →
+   ahora hay una prescripción por rutina (`prescriptions`), la del plan activo primero, con
+   `inActivePlan`.
+6. Las sesiones con pesos mezclados se resumían con el máximo → ahora `sets: [{w, r}]`.
+7. `missedInARow: 19`: contaba como fallos las sesiones sin objetivo y los sustitutos → solo se juzga
+   contra un objetivo real (`hitTarget: null` si no hay), al peso actual. **Bug de la app**:
+   `nextPrescription` contaba fallos desde la última sesión buena, así que después de un deload
+   seguía deloadeando en cada sesión (lineal y doble; en Greyskull es intencional). Ahora cuenta
+   fallos seguidos con la misma carga. Llega al teléfono con la próxima APK; el MCP lo usa al
+   redeployar.
+8. Peso de la plantilla menor que el real: es por diseño (la plantilla es el punto de partida y la
+   app prescribe desde el historial al empezar el entreno). `get_routine` ahora devuelve `current`
+   con el peso de la plantilla, el último peso levantado y la próxima prescripción.
+- Además: `list_workouts` rechaza `from > to` (`bad_range`) y trae `routineId` y el `target` de cada
+  ejercicio. `get_overview.activePlan.weekIds` da los ids. Un undo devuelve su propio `change_id`
+  y se puede deshacer (deshacer el undo de una creación vuelve a agregar las rutinas).
+- Pendiente (diseño, a decidir con el dueño): `patch_routine` con operaciones, snapshots por
+  sesión con restore en `dry_run`, `get_training_summary` por músculo, filtros en
+  `list_workouts`, `get_routine_format` liviano y aclarar si el peso de mancuerna es por mano.
+
 **Limitaciones**
 - Solo Claude.
 - El servidor responde en inglés; los nombres de ejercicio son los canónicos en inglés y Claude

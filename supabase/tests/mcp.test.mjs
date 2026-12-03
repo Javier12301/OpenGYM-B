@@ -210,6 +210,7 @@ test('update_routine edits in place; undo restores; undo refuses after a phone e
   st = (await serverState(u)).state_json
   assert.equal(st.routines.find(r => r.id === id).ex[0].sets, 3)
   assert.equal((await call(token, 'undo_change', { change_id: up.data.change_id })).data.error, 'already_undone')
+  assert.ok(undo.data.change_id && undo.data.change_id !== up.data.change_id, 'an undo returns its own change_id')
 
   // Edit again, then the phone renames the routine: undo must leave it alone.
   const again = await call(token, 'get_routine', { id })
@@ -223,7 +224,7 @@ test('update_routine edits in place; undo restores; undo refuses after a phone e
   assert.equal(refused.data.error, 'changed_since')
   assert.equal((await serverState(u)).state_json.routines.find(r => r.id === id).name, 'renamed on the phone')
   const recent = await call(token, 'list_recent_changes')
-  assert.equal(recent.data.changes.length, 2)
+  assert.equal(recent.data.changes.length, 3)   // update, its undo (an undo is recorded too), update again
 })
 
 test('the OAuth token cannot write user_state or other tables directly', async () => {

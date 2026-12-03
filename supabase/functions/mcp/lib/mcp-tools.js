@@ -22503,7 +22503,7 @@ var EXDB = [
 	},
 	{
 		"id": "0738",
-		"n": "sled 45в° calf press",
+		"n": "sled 45° calf press",
 		"bp": "lower legs",
 		"eq": "sled machine",
 		"tg": "calves",
@@ -22521,7 +22521,7 @@ var EXDB = [
 	},
 	{
 		"id": "0739",
-		"n": "sled 45в° leg press",
+		"n": "sled 45° leg press",
 		"bp": "upper legs",
 		"eq": "sled machine",
 		"tg": "glutes",
@@ -22545,7 +22545,7 @@ var EXDB = [
 	},
 	{
 		"id": "1464",
-		"n": "sled 45в° leg press (back pov)",
+		"n": "sled 45° leg press (back pov)",
 		"bp": "upper legs",
 		"eq": "sled machine",
 		"tg": "glutes",
@@ -22592,7 +22592,7 @@ var EXDB = [
 	},
 	{
 		"id": "0740",
-		"n": "sled 45в° leg wide press",
+		"n": "sled 45° leg wide press",
 		"bp": "upper legs",
 		"eq": "sled machine",
 		"tg": "glutes",
@@ -26136,7 +26136,7 @@ function planRows(cfg) {
 }
 //#endregion
 //#region src/lib/import-es.js
-var ES = [
+var ES$1 = [
 	[/\bpeso muerto rumano\b/g, "romanian deadlift"],
 	[/\bpeso muerto\b/g, "deadlift"],
 	[/\bpress (?:de )?banca inclinado\b/g, "incline bench press"],
@@ -26223,7 +26223,7 @@ var ES = [
 */
 function esToEn(name) {
 	let k = String(name || "").normalize("NFD").replace(/[̀-ͯ]/g, "");
-	for (const [re, to] of ES) k = k.replace(re, to);
+	for (const [re, to] of ES$1) k = k.replace(re, to);
 	return k;
 }
 var BP_WORDS = [
@@ -26542,882 +26542,6 @@ function matchesExerciseQuery(ex, query) {
 	if (!q.length) return true;
 	const h = haystack(ex);
 	return q.every((w) => h.includes(w));
-}
-//#endregion
-//#region src/lib/catalog.js
-var ALWAYS = "body weight";
-equipmentOf(EXDB).filter((e) => e !== ALWAYS);
-new Set(EXDB.flatMap((e) => wordsOf(e.eq || "")));
-//#endregion
-//#region src/lib/exercise-merge.js
-var isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-/**
-* Where `id` went, following merges of merges; `id` itself when it was never merged. Two devices
-* can merge a pair in opposite directions (a→b here, b→a there) and the per-key sync keeps both:
-* a cycle then resolves to its smallest id on every device, so the result is the same everywhere
-* and stable from one sync to the next.
-*/
-function mergedInto(S, id) {
-	const m = isMap(S && S.exMerged) ? S.exMerged : {};
-	const seen = [id];
-	let cur = id;
-	while (typeof m[cur] === "string") {
-		cur = m[cur];
-		if (seen.includes(cur)) return seen.slice(seen.indexOf(cur)).reduce((a, b) => b < a ? b : a);
-		seen.push(cur);
-		if (seen.length > 64) break;
-	}
-	return cur;
-}
-//#endregion
-//#region src/lib/progression.js
-var POLICIES_FOR = {
-	reps: [
-		"off",
-		"linear",
-		"greyskull",
-		"double"
-	],
-	time: ["off", "time"],
-	cardio: ["off"]
-};
-var POLICY_NAME = {
-	off: "No automatic progression",
-	linear: "Linear progression",
-	greyskull: "Greyskull LP",
-	double: "Double progression",
-	time: "Add time"
-};
-var DELOAD_AFTER = {
-	linear: 3,
-	greyskull: 1,
-	double: 3,
-	time: 3
-};
-var DELOAD_FACTOR = .9;
-var HEAVY_BP = [
-	"upper legs",
-	"lower legs",
-	"back",
-	"hips",
-	"glutes"
-];
-function defaultIncrement(exId, unit) {
-	const ex = EXIDX[exId];
-	const heavy = ex && HEAVY_BP.includes(ex.bp);
-	if (unit === "lb") return heavy ? 10 : 5;
-	return heavy ? 5 : 2.5;
-}
-function policyFor(cfg, routine, mode) {
-	const m = mode || modeOf(cfg || {});
-	const allowed = POLICIES_FOR[m] || ["off"];
-	const pick = cfg && cfg.prog || routine && routine.prog || (m === "reps" ? "linear" : "off");
-	return allowed.includes(pick) ? pick : "off";
-}
-var round1$1 = (v) => Math.round(v * 10) / 10;
-function snap(v, step) {
-	if (!(step > 0)) return round1$1(v);
-	return round1$1(Math.round(v / step) * step);
-}
-function deloadTo(cur, step) {
-	let next = snap(cur * DELOAD_FACTOR, step);
-	if (next >= cur) next = snap(cur - step, step);
-	return Math.max(step, next);
-}
-/**
-* Reduce one finished workout entry to what a policy needs to judge it.
-*
-* Workouts only started recording their prescription in v1.2.2, so most existing history has
-* no `target` at all. Judging those against nothing would score every past session as a miss
-* — and then greet a long-standing user with "missed reps 11 sessions running, deload". So an
-* entry without its own target is judged against `fallback`, the exercise's current plan,
-* which is exactly what the app's old weight hint compared against.
-*/
-function readSession(entry, fallback) {
-	const target = entry && entry.target || fallback || {};
-	const mode = modeOf({
-		...target,
-		id: entry && entry.id
-	});
-	const sets = (entry && entry.sets || []).filter(countsForProgress);
-	const goals = hasSetPlan(target) ? planRows(target).filter((r) => r.setType === "working").map((r) => r.reps || 0) : null;
-	const planned = goals ? goals.length : target.sets || sets.length;
-	const enough = sets.length >= planned;
-	const val = (s, k) => s.done && setResultOf(s) !== "failed" ? s[k] || 0 : 0;
-	if (mode === "time") {
-		const goal = target.sec || 0;
-		const held = sets.map((s) => val(s, "sec"));
-		return {
-			mode,
-			goal,
-			held,
-			weight: Math.max(0, ...sets.filter((s) => s.done).map((s) => s.w || 0)),
-			best: Math.max(0, ...held),
-			ok: goal > 0 && enough && held.length > 0 && held.every((h) => h >= goal)
-		};
-	}
-	const goal = goals && goals[goals.length - 1] || target.reps || 0;
-	const reps = sets.map((s) => val(s, "r"));
-	return {
-		mode,
-		goal,
-		reps,
-		weight: Math.max(0, ...sets.filter((s) => s.done).map((s) => s.w || 0)),
-		count: reps.length,
-		low: reps.length ? Math.min(...reps) : 0,
-		amrap: reps.length ? reps[reps.length - 1] : 0,
-		ok: goal > 0 && enough && reps.length > 0 && reps.every((r, i) => r >= (goals ? goals[i] ?? goal : goal))
-	};
-}
-/** Every past session for one exercise, oldest first. `fallback` — see readSession. */
-function sessionsFor(S, exId, fallback) {
-	const out = [];
-	(S.workouts || []).forEach((w) => {
-		const entry = w.entries.find((e) => e.id === exId);
-		if (entry && entry.sets.some((s) => s.done)) out.push({
-			d: w.d,
-			...readSession(entry, fallback)
-		});
-	});
-	return out;
-}
-function stallCount(sessions) {
-	let n = 0;
-	for (let i = sessions.length - 1; i >= 0; i--) {
-		if (sessions[i].ok) break;
-		n++;
-	}
-	return n;
-}
-/**
-* The next prescription for one exercise.
-*
-* Returns `{ weight, reps, sec, why, kind }` — `kind` being one of
-* first | up | hold | deload | off, and `why` a translatable template + args so the app can
-* always answer "why this number?". A field the policy has no opinion on comes back
-* undefined and the caller keeps whatever the plan said.
-*/
-function nextPrescription(S, cfg, routine) {
-	const mode = modeOf(cfg);
-	const policy = policyFor(cfg, routine, mode);
-	const unit = S.unit || "kg";
-	const inc = cfg.inc > 0 ? cfg.inc : mode === "time" ? 5 : defaultIncrement(cfg.id, unit);
-	if (policy === "off") return {
-		policy,
-		kind: "off"
-	};
-	const sessions = sessionsFor(S, cfg.id, cfg).filter((s) => s.mode === mode);
-	const last = sessions[sessions.length - 1];
-	if (!last) return {
-		policy,
-		kind: "first",
-		why: ["Nothing logged yet — this session sets the baseline."]
-	};
-	const stalls = stallCount(sessions);
-	const deloadAt = DELOAD_AFTER[policy] || 3;
-	if (mode === "time") {
-		if (last.ok) return {
-			policy,
-			kind: "up",
-			sec: (last.goal || cfg.sec || 0) + inc,
-			why: ["Held every set for the full time — target up by {0}s.", inc]
-		};
-		if (stalls >= deloadAt) {
-			const sec = deloadTo(last.goal || cfg.sec || 0, 5);
-			return {
-				policy,
-				kind: "deload",
-				sec,
-				why: [
-					"Short {0} sessions in a row — back off to {1}s and build up again.",
-					stalls,
-					sec
-				]
-			};
-		}
-		return {
-			policy,
-			kind: "hold",
-			sec: last.goal || cfg.sec,
-			why: ["Last time came up short — same target again."]
-		};
-	}
-	const w = last.weight;
-	if (w <= 0) {
-		const goal = last.goal || cfg.reps || 0;
-		if (!last.ok || goal <= 0) return {
-			policy,
-			kind: "hold",
-			weight: 0,
-			reps: goal || void 0,
-			why: ["Bodyweight — same target again until every set is clean."]
-		};
-		const top = cfg.repsMax > 0 && !hasSetPlan(cfg) ? cfg.repsMax : 0;
-		if (top > 0 && goal >= top) {
-			const sets = Math.max(1, cfg.sets || last.count || 1) + 1;
-			const bottom = Math.max(1, Math.min(cfg.reps || top, top));
-			if (sets <= 6) return {
-				policy,
-				kind: "up",
-				weight: 0,
-				reps: bottom,
-				sets,
-				why: [
-					"{0} reps in every set — add a set and go back to {1}.",
-					goal,
-					bottom
-				]
-			};
-			return {
-				policy,
-				kind: "hold",
-				weight: 0,
-				reps: goal,
-				why: [
-					"{0} sets of {1} — time to add weight or move to a harder variation.",
-					sets - 1,
-					goal
-				]
-			};
-		}
-		const next = goal + repStep(cfg);
-		return {
-			policy,
-			kind: "up",
-			weight: 0,
-			reps: next,
-			why: ["Bodyweight — every rep last time, so go for {0} this time.", next]
-		};
-	}
-	if (policy === "double") {
-		const top = cfg.reps || last.goal || 10;
-		const bottom = Math.min(cfg.repsMin || Math.max(1, top - 2), top);
-		if (last.ok) return {
-			policy,
-			kind: "up",
-			weight: snap(w + inc, inc),
-			reps: bottom,
-			why: [
-				"Top of the rep range in every set — {0} {1} more, back to {2} reps.",
-				inc,
-				unit,
-				bottom
-			]
-		};
-		if (stalls >= deloadAt) {
-			const dw = deloadTo(w, inc);
-			return {
-				policy,
-				kind: "deload",
-				weight: dw,
-				reps: bottom,
-				why: [
-					"Stalled {0} sessions — deload to {1} {2}.",
-					stalls,
-					dw,
-					unit
-				]
-			};
-		}
-		const aim = Math.min(top, Math.max(bottom, last.low + repStep(cfg)));
-		return {
-			policy,
-			kind: "hold",
-			weight: w,
-			reps: aim,
-			why: ["Same weight — aim for {0} reps this time.", aim]
-		};
-	}
-	if (last.ok) {
-		const dbl = policy === "greyskull" && last.goal > 0 && last.amrap >= last.goal * 2;
-		const step = dbl ? inc * 2 : inc;
-		return {
-			policy,
-			kind: "up",
-			weight: snap(w + step, inc),
-			why: dbl ? [
-				"Last set hit {0} reps — twice the target, so take a double jump of {1} {2}.",
-				last.amrap,
-				step,
-				unit
-			] : [
-				"Every rep last time — {0} {1} more.",
-				step,
-				unit
-			]
-		};
-	}
-	if (stalls >= deloadAt) {
-		const dw = deloadTo(w, inc);
-		return {
-			policy,
-			kind: "deload",
-			weight: dw,
-			why: stalls > 1 ? [
-				"Missed reps {0} sessions running — reset to {1} {2} and work back up.",
-				stalls,
-				dw,
-				unit
-			] : [
-				"Missed reps — reset to {0} {1} and work back up.",
-				dw,
-				unit
-			]
-		};
-	}
-	return {
-		policy,
-		kind: "hold",
-		weight: w,
-		why: [
-			"Missed reps last time — same weight again ({0} of {1} to go).",
-			deloadAt - stalls,
-			deloadAt
-		]
-	};
-}
-//#endregion
-//#region src/lib/plan-share.js
-/**
-* Validate + normalise an imported file. Throws with a friendly message if it isn't one.
-*
-* Every exercise id has to resolve — either to the built-in library or to a custom
-* exercise carried in the same file. An id that resolves to neither (a hand-edited file,
-* an export from a build with a different exercise dataset) is dropped here: kept, it
-* would sit invisibly in the routine and only surface as a blank screen when the routine
-* is trained.
-*/
-function parsePlan(raw) {
-	const data = typeof raw === "string" ? JSON.parse(raw) : raw;
-	if (!data || !data.opengym_plan || !Array.isArray(data.routines)) throw new Error(t("this isn’t an openGym plan file"));
-	const customEx = (Array.isArray(data.customEx) ? data.customEx : []).filter((c) => c && c.id);
-	const known = new Set(customEx.map((c) => c.id));
-	let dropped = 0;
-	const routines = data.routines.filter((r) => r && Array.isArray(r.ex)).map((r) => ({
-		...r,
-		ex: r.ex.filter((e) => {
-			const ok = !!e && (known.has(e.id) || !!EXIDX[e.id]);
-			if (!ok) dropped++;
-			return ok;
-		})
-	}));
-	return {
-		name: (data.name || "").trim(),
-		routines,
-		week: data.week || {},
-		customEx,
-		dropped,
-		routineCount: routines.length,
-		exerciseCount: routines.reduce((n, r) => n + r.ex.length, 0),
-		scheduledDays: WEEK_ORDER.filter((d) => data.week?.[d]).length
-	};
-}
-var LB_PER_KG = 2.2046226218;
-var round1 = (v) => Math.round(v * 10) / 10;
-var convWeight = (w, from, to) => {
-	if (!(w > 0) || !from || from === to) return w || 0;
-	return round1(to === "kg" ? w / LB_PER_KG : w * LB_PER_KG);
-};
-function llmExercise(raw, unit, target) {
-	const num = (v, d) => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d;
-	const mode = raw.mode === "time" ? "time" : raw.mode === "cardio" ? "cardio" : "reps";
-	const sets = Math.max(1, Math.round(num(raw.sets, 3)));
-	if (mode === "cardio") return {
-		sets,
-		min: Math.round(num(raw.minutes ?? raw.min, 20)),
-		speed: num(raw.speed, 8)
-	};
-	if (mode === "time") return {
-		sets,
-		mode: "time",
-		sec: Math.round(num(raw.seconds ?? raw.sec, 45)),
-		weight: convWeight(num(raw.weight, 0), unit, target)
-	};
-	const top = Math.max(1, Math.round(num(raw.repsMax ?? raw.reps, 10)));
-	const bottom = Math.max(1, Math.round(num(raw.repsMin, top)));
-	const out = {
-		sets,
-		mode: "reps",
-		reps: top,
-		weight: convWeight(num(raw.weight, 0), unit, target)
-	};
-	if (bottom < top) out.repsMin = bottom;
-	return out;
-}
-//#endregion
-//#region src/lib/draft.js
-function parseReply(text) {
-	const a = text.indexOf("{"), b = text.lastIndexOf("}");
-	try {
-		return JSON.parse(a >= 0 && b > a ? text.slice(a, b + 1) : text);
-	} catch {
-		throw new Error(t("That isn’t valid JSON — paste the whole reply."));
-	}
-}
-var daysFrom = (list) => [...new Set((Array.isArray(list) ? list : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b);
-function resolveAlternatives(list, mainId, match = matchExercise) {
-	const out = [];
-	(Array.isArray(list) ? list : []).forEach((raw) => {
-		const name = String(raw ?? "").trim();
-		if (!name) return;
-		const id = match(name);
-		if (id) {
-			if (id !== mainId && !out.includes(id)) out.push(id);
-		} else if (!out.some((a) => typeof a === "object" && a.name.toLowerCase() === name.toLowerCase())) out.push({ name });
-	});
-	return out;
-}
-function setRow(raw, unit, targetUnit) {
-	const r = raw && typeof raw === "object" ? raw : {};
-	const n = (v) => Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0;
-	const top = n(r.repsMax ?? r.reps), lo = n(r.repsMin);
-	const row = {};
-	if (r.warmup === true || r.setType === "warmup") row.setType = "warmup";
-	if (top) {
-		row.reps = top;
-		if (lo && lo < top) row.repsMin = lo;
-	} else if (lo) row.repsMin = lo;
-	if (r.weight != null && Number.isFinite(Number(r.weight)) && Number(r.weight) >= 0) row.weight = convWeight(Number(r.weight), unit, targetUnit);
-	return row;
-}
-function withSetPlan(cfg, raw, unit, targetUnit) {
-	if (!Array.isArray(raw.sets) || !raw.sets.length || cfg.mode !== "reps") return cfg;
-	const setPlan = raw.sets.map((x) => setRow(x, unit, targetUnit));
-	const out = {
-		...cfg,
-		sets: setPlan.length,
-		setPlan
-	};
-	if (raw.reps == null && raw.repsMax == null && raw.repsMin == null && raw.weight == null) {
-		const first = setPlan.find((x) => x.setType !== "warmup") || setPlan[0];
-		if (first.reps) {
-			out.reps = first.reps;
-			if (first.repsMin) out.repsMin = first.repsMin;
-			else delete out.repsMin;
-		}
-		if (first.weight != null) out.weight = first.weight;
-	}
-	return out;
-}
-var nameOf = (e) => String(e && (e.name ?? e.n) || "").trim();
-var entriesOf = (r) => (Array.isArray(r.exercises) ? r.exercises : []).filter((e) => e && typeof e === "object" && nameOf(e));
-var parseCfg = (e, unit, targetUnit) => withSetPlan(llmExercise(e, unit, targetUnit), e, unit, targetUnit);
-function optionalsOf(e, unit, targetUnit) {
-	const o = {};
-	if (typeof e.prog === "string" && POLICY_NAME[e.prog]) o.prog = e.prog;
-	if (Number(e.inc) > 0) o.inc = e.mode === "time" ? Number(e.inc) : convWeight(Number(e.inc), unit, targetUnit);
-	if (typeof e.bodyweight === "boolean") o.bodyweight = e.bodyweight;
-	if (e.side === true) o.side = true;
-	return o;
-}
-function routineDraft(r, ri, unit, targetUnit, match = matchExercise) {
-	const ex = [];
-	entriesOf(r).forEach((e) => {
-		const name = nameOf(e);
-		const id = match(name);
-		const cfg = {
-			...parseCfg(e, unit, targetUnit),
-			...optionalsOf(e, unit, targetUnit)
-		};
-		const out = id ? {
-			id,
-			...cfg
-		} : {
-			pending: {
-				name,
-				raw: e
-			},
-			...cfg
-		};
-		const label = e.superset != null ? String(e.superset).trim() : "";
-		if (label) out.sg = "sg" + ri + "-" + label;
-		const alts = e.mode === "cardio" || id && isCardio(id) ? [] : resolveAlternatives(e.alternatives, id, match);
-		if (alts.length) out.alternatives = alts;
-		ex.push(out);
-	});
-	cleanupSg(ex);
-	return {
-		key: "d" + ri,
-		include: true,
-		name: String(r.name || "").trim() || t("Imported routine"),
-		days: daysFrom(r.days),
-		ex
-	};
-}
-/** Parse an `opengym_routine` (AI) or `opengym_plan` (app) file into a draft. Throws if it is neither. */
-function draftFromImport(raw, targetUnit = "kg") {
-	const data = typeof raw === "string" ? parseReply(raw) : raw;
-	if (data && data.opengym_routine) {
-		if (!Array.isArray(data.routines)) throw new Error(t("this isn’t an openGym routine file"));
-		const unit = data.unit === "lb" ? "lb" : "kg";
-		const routines = data.routines.filter((r) => r && typeof r === "object").map((r, ri) => routineDraft(r, ri, unit, targetUnit));
-		routines.forEach((r, i) => {
-			r.days = r.days.filter((d) => !routines.slice(i + 1).some((o) => o.days.includes(d)));
-		});
-		return {
-			kind: "routine",
-			name: String(data.name || "").trim(),
-			group: String(data.name || "").trim(),
-			unit,
-			customEx: [],
-			dropped: 0,
-			routines
-		};
-	}
-	const plan = parsePlan(data);
-	const from = data.unit === "lb" || data.unit === "kg" ? data.unit : targetUnit;
-	const conv = (e) => {
-		if (from === targetUnit) return e;
-		const o = { ...e };
-		if (o.weight) o.weight = convWeight(o.weight, from, targetUnit);
-		if (Array.isArray(o.setPlan)) o.setPlan = o.setPlan.map((r) => r && r.weight ? {
-			...r,
-			weight: convWeight(r.weight, from, targetUnit)
-		} : r);
-		return o;
-	};
-	const cardioCustom = new Set(plan.customEx.filter((c) => c.bp === "cardio").map((c) => c.id));
-	const groups = [...new Set(plan.routines.map((r) => (r.group || "").trim()))];
-	return {
-		kind: "plan",
-		name: plan.name,
-		group: groups.length === 1 && groups[0] ? groups[0] : plan.name,
-		unit: targetUnit,
-		customEx: plan.customEx,
-		dropped: plan.dropped,
-		routines: plan.routines.map((r, ri) => {
-			const { group, ...rest } = r;
-			return {
-				...rest,
-				key: "d" + ri,
-				include: true,
-				days: daysFrom(Object.keys(plan.week).filter((d) => plan.week[d] === r.id)),
-				ex: r.ex.map(({ key, ...e }) => conv(cardioCustom.has(e.id) && !e.mode ? {
-					...e,
-					mode: "cardio"
-				} : e))
-			};
-		})
-	};
-}
-var LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-var has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
-var OPTIONALS = [
-	"prog",
-	"inc",
-	"bodyweight",
-	"side"
-];
-var repsToLlm = (reps, lo) => lo > 0 && lo < reps ? {
-	repsMin: lo,
-	repsMax: reps
-} : { reps };
-/** One routine as the AI format, so it can be pasted into a chat and edited there. */
-function routineToLlm(routine, unit = "kg") {
-	const labels = {};
-	const exercises = (routine.ex || []).map((e) => {
-		const o = { name: (EXIDX[e.id] || {}).n || e.id };
-		const mode = modeOf(e);
-		if (mode === "cardio") Object.assign(o, {
-			mode: "cardio",
-			sets: e.sets
-		}, e.min != null ? { minutes: e.min } : {}, e.speed != null ? { speed: e.speed } : {});
-		else if (mode === "time") Object.assign(o, {
-			mode: "time",
-			sets: e.sets
-		}, e.sec != null ? { seconds: e.sec } : {}, e.weight != null ? { weight: e.weight } : {});
-		else {
-			o.sets = hasSetPlan(e) ? e.setPlan.map((r) => ({
-				...r.setType === "warmup" ? { warmup: true } : {},
-				...r.reps > 0 ? repsToLlm(r.reps, r.repsMin) : r.repsMin > 0 ? { repsMin: r.repsMin } : {},
-				...r.weight != null ? { weight: r.weight } : {}
-			})) : e.sets;
-			if (e.reps != null) Object.assign(o, repsToLlm(e.reps, e.repsMin));
-			if (e.weight != null) o.weight = e.weight;
-		}
-		if (e.sg) o.superset = labels[e.sg] ??= ((n) => LETTERS[n % 26] + (n >= 26 ? Math.floor(n / 26) : ""))(Object.keys(labels).length);
-		if (Array.isArray(e.alternatives) && e.alternatives.length) o.alternatives = e.alternatives.map((a) => (EXIDX[a] || {}).n || a);
-		OPTIONALS.forEach((k) => {
-			if (e[k] != null) o[k] = e[k];
-		});
-		return o;
-	});
-	return {
-		opengym_routine: 1,
-		unit,
-		routines: [{
-			name: routine.name,
-			...routine.prog ? { prog: routine.prog } : {},
-			exercises
-		}]
-	};
-}
-function mergeEx(o, e, p, unit, targetUnit) {
-	const was = modeOf(o);
-	const mode = has(e, "mode") ? e.mode === "time" || e.mode === "cardio" || e.mode === "reps" ? e.mode : modeOf({ id: o.id }) : was;
-	const q = parseCfg({
-		...e,
-		mode
-	}, unit, targetUnit);
-	let m = structuredClone(o);
-	if (mode !== was) {
-		const keep = {};
-		[
-			"key",
-			"sg",
-			"alternatives",
-			"bodyweight",
-			"prog",
-			"inc"
-		].forEach((k) => {
-			if (o[k] !== void 0) keep[k] = o[k];
-		});
-		m = {
-			id: o.id,
-			...keep,
-			...q
-		};
-		if (mode === "cardio" && !isCardio(o.id)) m.mode = "cardio";
-	} else {
-		if (has(e, "sets")) if (Array.isArray(e.sets) && q.setPlan) {
-			m.setPlan = q.setPlan;
-			m.sets = q.sets;
-		} else if (e.sets === null) {
-			if (m.setPlan) m.sets = Math.max(1, m.setPlan.filter((r) => r.setType !== "warmup").length);
-			delete m.setPlan;
-		} else {
-			m.sets = q.sets;
-			delete m.setPlan;
-		}
-		if (has(e, "reps") || has(e, "repsMax")) {
-			m.reps = q.reps;
-			if (q.repsMin) m.repsMin = q.repsMin;
-			else delete m.repsMin;
-		} else if (has(e, "repsMin")) {
-			const lo = Math.round(Number(e.repsMin));
-			if (lo > 0 && lo < (m.reps || 0)) m.repsMin = lo;
-			else delete m.repsMin;
-		}
-		if (m.repsMax > 0 && m.repsMax < m.reps) m.repsMax = m.reps;
-		if (has(e, "weight")) m.weight = e.weight === null ? 0 : q.weight || 0;
-		if (has(e, "seconds") || has(e, "sec")) m.sec = q.sec;
-		if (has(e, "minutes") || has(e, "min")) m.min = q.min;
-		if (has(e, "speed")) m.speed = q.speed;
-	}
-	if (has(e, "superset")) if (p.sg) m.sg = p.sg;
-	else delete m.sg;
-	if (has(e, "alternatives")) if (p.alternatives) m.alternatives = p.alternatives;
-	else delete m.alternatives;
-	OPTIONALS.forEach((k) => {
-		if (!has(e, k)) return;
-		if (e[k] === null || k === "side" && e[k] === false) delete m[k];
-		else if (p[k] !== void 0) m[k] = p[k];
-	});
-	return m;
-}
-/**
-* Parse an AI reply to `routineToLlm(routine)` into a draft that edits `routine` in place.
-* Entries paired with an original carry `was` (its index in routine.ex); `base` is the routine
-* as it was, so the review can say what is new, what changed and what was dropped.
-*/
-function draftFromEdit(raw, routine, targetUnit = "kg") {
-	const data = typeof raw === "string" ? parseReply(raw) : raw;
-	const src = data && data.opengym_routine && Array.isArray(data.routines) ? data.routines.find((r) => r && typeof r === "object") : null;
-	if (!src) throw new Error(t("this isn’t an openGym routine file"));
-	const unit = data.unit === "lb" || data.unit === "kg" ? data.unit : targetUnit;
-	const orig = routine.ex || [];
-	const own = /* @__PURE__ */ new Map();
-	orig.forEach((e) => [e.id, ...e.alternatives || []].forEach((id) => {
-		const n = EXIDX[id] && EXIDX[id].n;
-		if (n && !own.has(n.toLowerCase())) own.set(n.toLowerCase(), id);
-	}));
-	const match = (name) => own.get(name.toLowerCase()) || matchExercise(name);
-	const parsed = routineDraft(src, "e" + uid(), unit, targetUnit, match);
-	const replies = entriesOf(src);
-	const seen = {};
-	const ex = !Array.isArray(src.exercises) ? orig.map((o, i) => ({
-		...structuredClone(o),
-		was: i
-	})) : parsed.ex.map((p, i) => {
-		if (!p.id) return p;
-		const k = seen[p.id] = (seen[p.id] || 0) + 1;
-		const at = orig.map((o, idx) => o.id === p.id ? idx : -1).filter((idx) => idx >= 0)[k - 1];
-		if (at == null) return p;
-		return {
-			...mergeEx(orig[at], replies[i], p, unit, targetUnit),
-			was: at
-		};
-	});
-	const reused = /* @__PURE__ */ new Set();
-	[...new Set(ex.map((e) => e.sg).filter(Boolean))].forEach((sg) => {
-		const olds = [...new Set(ex.filter((e) => e.sg === sg).map((e) => e.was != null ? orig[e.was].sg : null))];
-		const old = olds.length === 1 ? olds[0] : null;
-		if (old && old !== sg && !reused.has(old) && !ex.some((e) => e.sg === old)) {
-			reused.add(old);
-			ex.forEach((e) => {
-				if (e.sg === sg) e.sg = old;
-			});
-		}
-	});
-	cleanupSg(ex);
-	const prog = !has(src, "prog") ? routine.prog : typeof src.prog === "string" && POLICY_NAME[src.prog] ? src.prog : src.prog === null ? void 0 : routine.prog;
-	return {
-		kind: "edit",
-		targetRoutineId: routine.id,
-		name: routine.name,
-		group: "",
-		unit,
-		customEx: [],
-		dropped: 0,
-		base: structuredClone(orig),
-		routines: [{
-			key: "d0",
-			include: true,
-			name: String(src.name || "").trim() || routine.name,
-			emoji: routine.emoji,
-			...prog ? { prog } : {},
-			days: [],
-			ex
-		}]
-	};
-}
-var isPendingAlt = (a) => a && typeof a === "object";
-/** How many decisions are still open in the routines that will be imported. */
-function pendingCount(draft) {
-	let n = 0;
-	(draft.routines || []).filter((r) => r.include !== false).forEach((r) => (r.ex || []).forEach((e) => {
-		if (e.pending && !e.pending.create) n++;
-		(e.alternatives || []).forEach((a) => {
-			if (isPendingAlt(a) && !a.create) n++;
-		});
-	}));
-	return n;
-}
-/**
-* Write the draft's included routines into `s` (call inside store.update) and schedule them
-* according to `dest`. The only place a draft touches the real state.
-*   dest.kind 'library' — routines only, no calendar is touched
-*             'plan'    — each routine's chosen weekdays are set on the active plan; other days keep theirs
-*             'newPlan' — a new plan scheduled from the chosen days; made active only if dest.activate
-*/
-function commitDraft(s, draft, dest = { kind: "library" }) {
-	s.customEx = s.customEx || [];
-	s.routines = s.routines || [];
-	const customFor = (name) => {
-		const n = name.toLowerCase();
-		const same = s.customEx.find((c) => (c.n || "").toLowerCase() === n);
-		if (same) return mergedInto(s, same.id);
-		const id = "c" + uid();
-		s.customEx.push({
-			id,
-			n,
-			bp: guessBodyPart(esToEn(n)),
-			tg: "",
-			eq: "custom",
-			custom: true
-		});
-		return id;
-	};
-	const used = /* @__PURE__ */ new Set();
-	(draft.routines || []).filter((r) => r.include !== false).forEach((r) => (r.ex || []).forEach((e) => {
-		if (e.id && !e.pending) used.add(e.id);
-		(e.alternatives || []).forEach((a) => {
-			if (typeof a === "string") used.add(a);
-		});
-	}));
-	const exIdMap = {};
-	(draft.customEx || []).filter((c) => used.has(c.id)).forEach((c) => {
-		const same = s.customEx.find((x) => (x.n || "").toLowerCase() === (c.n || "").toLowerCase() && x.bp === c.bp);
-		if (same) {
-			exIdMap[c.id] = mergedInto(s, same.id);
-			return;
-		}
-		const nid = uid();
-		exIdMap[c.id] = nid;
-		s.customEx.push({
-			id: nid,
-			n: c.n,
-			bp: c.bp,
-			tg: "",
-			eq: "custom",
-			custom: true,
-			...c.desc ? { desc: c.desc } : {}
-		});
-	});
-	const known = (id) => !!EXIDX[id] || s.customEx.some((c) => c.id === id);
-	const exOf = (r) => {
-		const ex = [];
-		(r.ex || []).forEach((e) => {
-			const { pending, was, ...cfg } = e;
-			let id = cfg.id ? exIdMap[cfg.id] || cfg.id : null;
-			if (pending) id = pending.create ? customFor(pending.name) : null;
-			if (!id) return;
-			const out = {
-				...cfg,
-				id
-			};
-			if (Array.isArray(e.alternatives)) {
-				const alts = [];
-				e.alternatives.forEach((a) => {
-					const aid = isPendingAlt(a) ? a.create ? customFor(a.name) : null : exIdMap[a] || a;
-					if (aid && aid !== id && known(aid) && !alts.includes(aid)) alts.push(aid);
-				});
-				if (alts.length) out.alternatives = alts;
-				else delete out.alternatives;
-			}
-			ex.push(out);
-		});
-		cleanupSg(ex);
-		return ex;
-	};
-	if (draft.kind === "edit") {
-		const r = draft.routines[0];
-		const target = s.routines.find((x) => x.id === draft.targetRoutineId);
-		if (!r || !target) return { routineIds: [] };
-		target.name = r.name || target.name;
-		target.ex = exOf(r);
-		if (r.emoji !== void 0) target.emoji = r.emoji;
-		if (r.prog) target.prog = r.prog;
-		else delete target.prog;
-		return { routineIds: [target.id] };
-	}
-	const written = [];
-	(draft.routines || []).filter((r) => r.include !== false).forEach((r) => {
-		const ex = exOf(r);
-		const group = (r.group ?? draft.group ?? "").trim();
-		const routine = {
-			id: uid(),
-			name: r.name || t("Imported routine"),
-			emoji: r.emoji,
-			...r.prog ? { prog: r.prog } : {},
-			...group ? { group } : {},
-			ex
-		};
-		s.routines.push(routine);
-		written.push({
-			id: routine.id,
-			days: r.days || []
-		});
-	});
-	const result = { routineIds: written.map((w) => w.id) };
-	const assign = Object.fromEntries(written.map((w) => [w.id, w.days]));
-	if (dest.kind === "plan") scheduleRoutines(s, activePlan(s)?.id, assign);
-	else if (dest.kind === "newPlan") {
-		const plan = addPlan(s, dest.planName || draft.name);
-		scheduleRoutines(s, plan.id, assign);
-		result.planId = plan.id;
-		if (dest.activate) s.activePlanId = plan.id;
-	}
-	return result;
-}
-//#endregion
-//#region src/lib/sync-merge.js
-/** JSON with sorted keys, so equal states always serialise the same way. */
-function canon(v) {
-	if (v === void 0) return "undefined";
-	if (v === null || typeof v !== "object") return JSON.stringify(v);
-	if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
-	return "{" + Object.keys(v).filter((k) => v[k] !== void 0).sort().map((k) => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
 }
 //#endregion
 //#region src/lib/llm-catalog.js
@@ -28182,6 +27306,885 @@ var catalogText = () => {
 	return [...groups.values()].map((entries) => entries.join("\n")).join("\n\n");
 };
 //#endregion
+//#region src/lib/catalog.js
+var ALWAYS = "body weight";
+equipmentOf(EXDB).filter((e) => e !== ALWAYS);
+new Set(EXDB.flatMap((e) => wordsOf(e.eq || "")));
+//#endregion
+//#region src/lib/exercise-merge.js
+var isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/**
+* Where `id` went, following merges of merges; `id` itself when it was never merged. Two devices
+* can merge a pair in opposite directions (a→b here, b→a there) and the per-key sync keeps both:
+* a cycle then resolves to its smallest id on every device, so the result is the same everywhere
+* and stable from one sync to the next.
+*/
+function mergedInto(S, id) {
+	const m = isMap(S && S.exMerged) ? S.exMerged : {};
+	const seen = [id];
+	let cur = id;
+	while (typeof m[cur] === "string") {
+		cur = m[cur];
+		if (seen.includes(cur)) return seen.slice(seen.indexOf(cur)).reduce((a, b) => b < a ? b : a);
+		seen.push(cur);
+		if (seen.length > 64) break;
+	}
+	return cur;
+}
+//#endregion
+//#region src/lib/progression.js
+var POLICIES_FOR = {
+	reps: [
+		"off",
+		"linear",
+		"greyskull",
+		"double"
+	],
+	time: ["off", "time"],
+	cardio: ["off"]
+};
+var POLICY_NAME = {
+	off: "No automatic progression",
+	linear: "Linear progression",
+	greyskull: "Greyskull LP",
+	double: "Double progression",
+	time: "Add time"
+};
+var DELOAD_AFTER = {
+	linear: 3,
+	greyskull: 1,
+	double: 3,
+	time: 3
+};
+var DELOAD_FACTOR = .9;
+var HEAVY_BP = [
+	"upper legs",
+	"lower legs",
+	"back",
+	"hips",
+	"glutes"
+];
+function defaultIncrement(exId, unit) {
+	const ex = EXIDX[exId];
+	const heavy = ex && HEAVY_BP.includes(ex.bp);
+	if (unit === "lb") return heavy ? 10 : 5;
+	return heavy ? 5 : 2.5;
+}
+function policyFor(cfg, routine, mode) {
+	const m = mode || modeOf(cfg || {});
+	const allowed = POLICIES_FOR[m] || ["off"];
+	const pick = cfg && cfg.prog || routine && routine.prog || (m === "reps" ? "linear" : "off");
+	return allowed.includes(pick) ? pick : "off";
+}
+var round1$1 = (v) => Math.round(v * 10) / 10;
+function snap(v, step) {
+	if (!(step > 0)) return round1$1(v);
+	return round1$1(Math.round(v / step) * step);
+}
+function deloadTo(cur, step) {
+	let next = snap(cur * DELOAD_FACTOR, step);
+	if (next >= cur) next = snap(cur - step, step);
+	return Math.max(step, next);
+}
+/**
+* Reduce one finished workout entry to what a policy needs to judge it.
+*
+* Workouts only started recording their prescription in v1.2.2, so most existing history has
+* no `target` at all. Judging those against nothing would score every past session as a miss
+* — and then greet a long-standing user with "missed reps 11 sessions running, deload". So an
+* entry without its own target is judged against `fallback`, the exercise's current plan,
+* which is exactly what the app's old weight hint compared against.
+*/
+function readSession(entry, fallback) {
+	const target = entry && entry.target || fallback || {};
+	const mode = modeOf({
+		...target,
+		id: entry && entry.id
+	});
+	const sets = (entry && entry.sets || []).filter(countsForProgress);
+	const goals = hasSetPlan(target) ? planRows(target).filter((r) => r.setType === "working").map((r) => r.reps || 0) : null;
+	const planned = goals ? goals.length : target.sets || sets.length;
+	const enough = sets.length >= planned;
+	const val = (s, k) => s.done && setResultOf(s) !== "failed" ? s[k] || 0 : 0;
+	if (mode === "time") {
+		const goal = target.sec || 0;
+		const held = sets.map((s) => val(s, "sec"));
+		return {
+			mode,
+			goal,
+			held,
+			weight: Math.max(0, ...sets.filter((s) => s.done).map((s) => s.w || 0)),
+			best: Math.max(0, ...held),
+			ok: goal > 0 && enough && held.length > 0 && held.every((h) => h >= goal)
+		};
+	}
+	const goal = goals && goals[goals.length - 1] || target.reps || 0;
+	const reps = sets.map((s) => val(s, "r"));
+	return {
+		mode,
+		goal,
+		reps,
+		weight: Math.max(0, ...sets.filter((s) => s.done).map((s) => s.w || 0)),
+		count: reps.length,
+		low: reps.length ? Math.min(...reps) : 0,
+		amrap: reps.length ? reps[reps.length - 1] : 0,
+		ok: goal > 0 && enough && reps.length > 0 && reps.every((r, i) => r >= (goals ? goals[i] ?? goal : goal))
+	};
+}
+/** Every past session for one exercise, oldest first. `fallback` — see readSession. */
+function sessionsFor(S, exId, fallback) {
+	const out = [];
+	(S.workouts || []).forEach((w) => {
+		const entry = w.entries.find((e) => e.id === exId);
+		if (entry && entry.sets.some((s) => s.done)) out.push({
+			d: w.d,
+			...readSession(entry, fallback)
+		});
+	});
+	return out;
+}
+function stallsAtLoad(sessions, mode) {
+	const last = sessions[sessions.length - 1];
+	let n = 0;
+	for (let i = sessions.length - 1; i >= 0; i--) {
+		const s = sessions[i];
+		if (s.ok) break;
+		if (mode === "time" ? s.goal !== last.goal : s.weight !== last.weight) break;
+		n++;
+	}
+	return n;
+}
+/**
+* The next prescription for one exercise.
+*
+* Returns `{ weight, reps, sec, why, kind }` — `kind` being one of
+* first | up | hold | deload | off, and `why` a translatable template + args so the app can
+* always answer "why this number?". A field the policy has no opinion on comes back
+* undefined and the caller keeps whatever the plan said.
+*/
+function nextPrescription(S, cfg, routine) {
+	const mode = modeOf(cfg);
+	const policy = policyFor(cfg, routine, mode);
+	const unit = S.unit || "kg";
+	const inc = cfg.inc > 0 ? cfg.inc : mode === "time" ? 5 : defaultIncrement(cfg.id, unit);
+	if (policy === "off") return {
+		policy,
+		kind: "off"
+	};
+	const sessions = sessionsFor(S, cfg.id, cfg).filter((s) => s.mode === mode);
+	const last = sessions[sessions.length - 1];
+	if (!last) return {
+		policy,
+		kind: "first",
+		why: ["Nothing logged yet — this session sets the baseline."]
+	};
+	const stalls = stallsAtLoad(sessions, mode);
+	const deloadAt = DELOAD_AFTER[policy] || 3;
+	if (mode === "time") {
+		if (last.ok) return {
+			policy,
+			kind: "up",
+			sec: (last.goal || cfg.sec || 0) + inc,
+			why: ["Held every set for the full time — target up by {0}s.", inc]
+		};
+		if (stalls >= deloadAt) {
+			const sec = deloadTo(last.goal || cfg.sec || 0, 5);
+			return {
+				policy,
+				kind: "deload",
+				sec,
+				why: [
+					"Short {0} sessions in a row — back off to {1}s and build up again.",
+					stalls,
+					sec
+				]
+			};
+		}
+		return {
+			policy,
+			kind: "hold",
+			sec: last.goal || cfg.sec,
+			why: ["Last time came up short — same target again."]
+		};
+	}
+	const w = last.weight;
+	if (w <= 0) {
+		const goal = last.goal || cfg.reps || 0;
+		if (!last.ok || goal <= 0) return {
+			policy,
+			kind: "hold",
+			weight: 0,
+			reps: goal || void 0,
+			why: ["Bodyweight — same target again until every set is clean."]
+		};
+		const top = cfg.repsMax > 0 && !hasSetPlan(cfg) ? cfg.repsMax : 0;
+		if (top > 0 && goal >= top) {
+			const sets = Math.max(1, cfg.sets || last.count || 1) + 1;
+			const bottom = Math.max(1, Math.min(cfg.reps || top, top));
+			if (sets <= 6) return {
+				policy,
+				kind: "up",
+				weight: 0,
+				reps: bottom,
+				sets,
+				why: [
+					"{0} reps in every set — add a set and go back to {1}.",
+					goal,
+					bottom
+				]
+			};
+			return {
+				policy,
+				kind: "hold",
+				weight: 0,
+				reps: goal,
+				why: [
+					"{0} sets of {1} — time to add weight or move to a harder variation.",
+					sets - 1,
+					goal
+				]
+			};
+		}
+		const next = goal + repStep(cfg);
+		return {
+			policy,
+			kind: "up",
+			weight: 0,
+			reps: next,
+			why: ["Bodyweight — every rep last time, so go for {0} this time.", next]
+		};
+	}
+	if (policy === "double") {
+		const top = cfg.reps || last.goal || 10;
+		const bottom = Math.min(cfg.repsMin || Math.max(1, top - 2), top);
+		if (last.ok) return {
+			policy,
+			kind: "up",
+			weight: snap(w + inc, inc),
+			reps: bottom,
+			why: [
+				"Top of the rep range in every set — {0} {1} more, back to {2} reps.",
+				inc,
+				unit,
+				bottom
+			]
+		};
+		if (stalls >= deloadAt) {
+			const dw = deloadTo(w, inc);
+			return {
+				policy,
+				kind: "deload",
+				weight: dw,
+				reps: bottom,
+				why: [
+					"Stalled {0} sessions — deload to {1} {2}.",
+					stalls,
+					dw,
+					unit
+				]
+			};
+		}
+		const aim = Math.min(top, Math.max(bottom, last.low + repStep(cfg)));
+		return {
+			policy,
+			kind: "hold",
+			weight: w,
+			reps: aim,
+			why: ["Same weight — aim for {0} reps this time.", aim]
+		};
+	}
+	if (last.ok) {
+		const dbl = policy === "greyskull" && last.goal > 0 && last.amrap >= last.goal * 2;
+		const step = dbl ? inc * 2 : inc;
+		return {
+			policy,
+			kind: "up",
+			weight: snap(w + step, inc),
+			why: dbl ? [
+				"Last set hit {0} reps — twice the target, so take a double jump of {1} {2}.",
+				last.amrap,
+				step,
+				unit
+			] : [
+				"Every rep last time — {0} {1} more.",
+				step,
+				unit
+			]
+		};
+	}
+	if (stalls >= deloadAt) {
+		const dw = deloadTo(w, inc);
+		return {
+			policy,
+			kind: "deload",
+			weight: dw,
+			why: stalls > 1 ? [
+				"Missed reps {0} sessions running — reset to {1} {2} and work back up.",
+				stalls,
+				dw,
+				unit
+			] : [
+				"Missed reps — reset to {0} {1} and work back up.",
+				dw,
+				unit
+			]
+		};
+	}
+	return {
+		policy,
+		kind: "hold",
+		weight: w,
+		why: [
+			"Missed reps last time — same weight again ({0} of {1} to go).",
+			deloadAt - stalls,
+			deloadAt
+		]
+	};
+}
+//#endregion
+//#region src/lib/plan-share.js
+/**
+* Validate + normalise an imported file. Throws with a friendly message if it isn't one.
+*
+* Every exercise id has to resolve — either to the built-in library or to a custom
+* exercise carried in the same file. An id that resolves to neither (a hand-edited file,
+* an export from a build with a different exercise dataset) is dropped here: kept, it
+* would sit invisibly in the routine and only surface as a blank screen when the routine
+* is trained.
+*/
+function parsePlan(raw) {
+	const data = typeof raw === "string" ? JSON.parse(raw) : raw;
+	if (!data || !data.opengym_plan || !Array.isArray(data.routines)) throw new Error(t("this isn’t an openGym plan file"));
+	const customEx = (Array.isArray(data.customEx) ? data.customEx : []).filter((c) => c && c.id);
+	const known = new Set(customEx.map((c) => c.id));
+	let dropped = 0;
+	const routines = data.routines.filter((r) => r && Array.isArray(r.ex)).map((r) => ({
+		...r,
+		ex: r.ex.filter((e) => {
+			const ok = !!e && (known.has(e.id) || !!EXIDX[e.id]);
+			if (!ok) dropped++;
+			return ok;
+		})
+	}));
+	return {
+		name: (data.name || "").trim(),
+		routines,
+		week: data.week || {},
+		customEx,
+		dropped,
+		routineCount: routines.length,
+		exerciseCount: routines.reduce((n, r) => n + r.ex.length, 0),
+		scheduledDays: WEEK_ORDER.filter((d) => data.week?.[d]).length
+	};
+}
+var LB_PER_KG = 2.2046226218;
+var round1 = (v) => Math.round(v * 10) / 10;
+var convWeight = (w, from, to) => {
+	if (!(w > 0) || !from || from === to) return w || 0;
+	return round1(to === "kg" ? w / LB_PER_KG : w * LB_PER_KG);
+};
+function llmExercise(raw, unit, target) {
+	const num = (v, d) => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d;
+	const mode = raw.mode === "time" ? "time" : raw.mode === "cardio" ? "cardio" : "reps";
+	const sets = Math.max(1, Math.round(num(raw.sets, 3)));
+	if (mode === "cardio") return {
+		sets,
+		min: Math.round(num(raw.minutes ?? raw.min, 20)),
+		speed: num(raw.speed, 8)
+	};
+	if (mode === "time") return {
+		sets,
+		mode: "time",
+		sec: Math.round(num(raw.seconds ?? raw.sec, 45)),
+		weight: convWeight(num(raw.weight, 0), unit, target)
+	};
+	const top = Math.max(1, Math.round(num(raw.repsMax ?? raw.reps, 10)));
+	const bottom = Math.max(1, Math.round(num(raw.repsMin, top)));
+	const out = {
+		sets,
+		mode: "reps",
+		reps: top,
+		weight: convWeight(num(raw.weight, 0), unit, target)
+	};
+	if (bottom < top) out.repsMin = bottom;
+	return out;
+}
+//#endregion
+//#region src/lib/draft.js
+function parseReply(text) {
+	const a = text.indexOf("{"), b = text.lastIndexOf("}");
+	try {
+		return JSON.parse(a >= 0 && b > a ? text.slice(a, b + 1) : text);
+	} catch {
+		throw new Error(t("That isn’t valid JSON — paste the whole reply."));
+	}
+}
+var daysFrom = (list) => [...new Set((Array.isArray(list) ? list : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b);
+function resolveAlternatives(list, mainId, match = matchExercise) {
+	const out = [];
+	(Array.isArray(list) ? list : []).forEach((raw) => {
+		const name = String(raw ?? "").trim();
+		if (!name) return;
+		const id = match(name);
+		if (id) {
+			if (id !== mainId && !out.includes(id)) out.push(id);
+		} else if (!out.some((a) => typeof a === "object" && a.name.toLowerCase() === name.toLowerCase())) out.push({ name });
+	});
+	return out;
+}
+function setRow(raw, unit, targetUnit) {
+	const r = raw && typeof raw === "object" ? raw : {};
+	const n = (v) => Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0;
+	const top = n(r.repsMax ?? r.reps), lo = n(r.repsMin);
+	const row = {};
+	if (r.warmup === true || r.setType === "warmup") row.setType = "warmup";
+	if (top) {
+		row.reps = top;
+		if (lo && lo < top) row.repsMin = lo;
+	} else if (lo) row.repsMin = lo;
+	if (r.weight != null && Number.isFinite(Number(r.weight)) && Number(r.weight) >= 0) row.weight = convWeight(Number(r.weight), unit, targetUnit);
+	return row;
+}
+function withSetPlan(cfg, raw, unit, targetUnit) {
+	if (!Array.isArray(raw.sets) || !raw.sets.length || cfg.mode !== "reps") return cfg;
+	const setPlan = raw.sets.map((x) => setRow(x, unit, targetUnit));
+	const out = {
+		...cfg,
+		sets: setPlan.length,
+		setPlan
+	};
+	if (raw.reps == null && raw.repsMax == null && raw.repsMin == null && raw.weight == null) {
+		const first = setPlan.find((x) => x.setType !== "warmup") || setPlan[0];
+		if (first.reps) {
+			out.reps = first.reps;
+			if (first.repsMin) out.repsMin = first.repsMin;
+			else delete out.repsMin;
+		}
+		if (first.weight != null) out.weight = first.weight;
+	}
+	return out;
+}
+var nameOf = (e) => String(e && (e.name ?? e.n) || "").trim();
+var entriesOf = (r) => (Array.isArray(r.exercises) ? r.exercises : []).filter((e) => e && typeof e === "object" && nameOf(e));
+var parseCfg = (e, unit, targetUnit) => withSetPlan(llmExercise(e, unit, targetUnit), e, unit, targetUnit);
+function optionalsOf(e, unit, targetUnit) {
+	const o = {};
+	if (typeof e.prog === "string" && POLICY_NAME[e.prog]) o.prog = e.prog;
+	if (Number(e.inc) > 0) o.inc = e.mode === "time" ? Number(e.inc) : convWeight(Number(e.inc), unit, targetUnit);
+	if (typeof e.bodyweight === "boolean") o.bodyweight = e.bodyweight;
+	if (e.side === true) o.side = true;
+	return o;
+}
+function routineDraft(r, ri, unit, targetUnit, match = matchExercise) {
+	const ex = [];
+	entriesOf(r).forEach((e) => {
+		const name = nameOf(e);
+		const id = match(name);
+		const cfg = {
+			...parseCfg(e, unit, targetUnit),
+			...optionalsOf(e, unit, targetUnit)
+		};
+		const out = id ? {
+			id,
+			...cfg
+		} : {
+			pending: {
+				name,
+				raw: e
+			},
+			...cfg
+		};
+		const label = e.superset != null ? String(e.superset).trim() : "";
+		if (label) out.sg = "sg" + ri + "-" + label;
+		const alts = e.mode === "cardio" || id && isCardio(id) ? [] : resolveAlternatives(e.alternatives, id, match);
+		if (alts.length) out.alternatives = alts;
+		ex.push(out);
+	});
+	cleanupSg(ex);
+	return {
+		key: "d" + ri,
+		include: true,
+		name: String(r.name || "").trim() || t("Imported routine"),
+		days: daysFrom(r.days),
+		ex
+	};
+}
+/** Parse an `opengym_routine` (AI) or `opengym_plan` (app) file into a draft. Throws if it is neither. */
+function draftFromImport(raw, targetUnit = "kg") {
+	const data = typeof raw === "string" ? parseReply(raw) : raw;
+	if (data && data.opengym_routine) {
+		if (!Array.isArray(data.routines)) throw new Error(t("this isn’t an openGym routine file"));
+		const unit = data.unit === "lb" ? "lb" : "kg";
+		const routines = data.routines.filter((r) => r && typeof r === "object").map((r, ri) => routineDraft(r, ri, unit, targetUnit));
+		routines.forEach((r, i) => {
+			r.days = r.days.filter((d) => !routines.slice(i + 1).some((o) => o.days.includes(d)));
+		});
+		return {
+			kind: "routine",
+			name: String(data.name || "").trim(),
+			group: String(data.name || "").trim(),
+			unit,
+			customEx: [],
+			dropped: 0,
+			routines
+		};
+	}
+	const plan = parsePlan(data);
+	const from = data.unit === "lb" || data.unit === "kg" ? data.unit : targetUnit;
+	const conv = (e) => {
+		if (from === targetUnit) return e;
+		const o = { ...e };
+		if (o.weight) o.weight = convWeight(o.weight, from, targetUnit);
+		if (Array.isArray(o.setPlan)) o.setPlan = o.setPlan.map((r) => r && r.weight ? {
+			...r,
+			weight: convWeight(r.weight, from, targetUnit)
+		} : r);
+		return o;
+	};
+	const cardioCustom = new Set(plan.customEx.filter((c) => c.bp === "cardio").map((c) => c.id));
+	const groups = [...new Set(plan.routines.map((r) => (r.group || "").trim()))];
+	return {
+		kind: "plan",
+		name: plan.name,
+		group: groups.length === 1 && groups[0] ? groups[0] : plan.name,
+		unit: targetUnit,
+		customEx: plan.customEx,
+		dropped: plan.dropped,
+		routines: plan.routines.map((r, ri) => {
+			const { group, ...rest } = r;
+			return {
+				...rest,
+				key: "d" + ri,
+				include: true,
+				days: daysFrom(Object.keys(plan.week).filter((d) => plan.week[d] === r.id)),
+				ex: r.ex.map(({ key, ...e }) => conv(cardioCustom.has(e.id) && !e.mode ? {
+					...e,
+					mode: "cardio"
+				} : e))
+			};
+		})
+	};
+}
+var LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+var has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+var OPTIONALS = [
+	"prog",
+	"inc",
+	"bodyweight",
+	"side"
+];
+var repsToLlm = (reps, lo) => lo > 0 && lo < reps ? {
+	repsMin: lo,
+	repsMax: reps
+} : { reps };
+/** One routine as the AI format, so it can be pasted into a chat and edited there. */
+function routineToLlm(routine, unit = "kg") {
+	const labels = {};
+	const exercises = (routine.ex || []).map((e) => {
+		const o = { name: (EXIDX[e.id] || {}).n || e.id };
+		const mode = modeOf(e);
+		if (mode === "cardio") Object.assign(o, {
+			mode: "cardio",
+			sets: e.sets
+		}, e.min != null ? { minutes: e.min } : {}, e.speed != null ? { speed: e.speed } : {});
+		else if (mode === "time") Object.assign(o, {
+			mode: "time",
+			sets: e.sets
+		}, e.sec != null ? { seconds: e.sec } : {}, e.weight != null ? { weight: e.weight } : {});
+		else {
+			o.sets = hasSetPlan(e) ? e.setPlan.map((r) => ({
+				...r.setType === "warmup" ? { warmup: true } : {},
+				...r.reps > 0 ? repsToLlm(r.reps, r.repsMin) : r.repsMin > 0 ? { repsMin: r.repsMin } : {},
+				...r.weight != null ? { weight: r.weight } : {}
+			})) : e.sets;
+			if (e.reps != null) Object.assign(o, repsToLlm(e.reps, e.repsMin));
+			if (e.weight != null) o.weight = e.weight;
+		}
+		if (e.sg) o.superset = labels[e.sg] ??= ((n) => LETTERS[n % 26] + (n >= 26 ? Math.floor(n / 26) : ""))(Object.keys(labels).length);
+		if (Array.isArray(e.alternatives) && e.alternatives.length) o.alternatives = e.alternatives.map((a) => (EXIDX[a] || {}).n || a);
+		OPTIONALS.forEach((k) => {
+			if (e[k] != null) o[k] = e[k];
+		});
+		return o;
+	});
+	return {
+		opengym_routine: 1,
+		unit,
+		routines: [{
+			name: routine.name,
+			...routine.prog ? { prog: routine.prog } : {},
+			exercises
+		}]
+	};
+}
+function mergeEx(o, e, p, unit, targetUnit) {
+	const was = modeOf(o);
+	const mode = has(e, "mode") ? e.mode === "time" || e.mode === "cardio" || e.mode === "reps" ? e.mode : modeOf({ id: o.id }) : was;
+	const q = parseCfg({
+		...e,
+		mode
+	}, unit, targetUnit);
+	let m = structuredClone(o);
+	if (mode !== was) {
+		const keep = {};
+		[
+			"key",
+			"sg",
+			"alternatives",
+			"bodyweight",
+			"prog",
+			"inc"
+		].forEach((k) => {
+			if (o[k] !== void 0) keep[k] = o[k];
+		});
+		m = {
+			id: o.id,
+			...keep,
+			...q
+		};
+		if (mode === "cardio" && !isCardio(o.id)) m.mode = "cardio";
+	} else {
+		if (has(e, "sets")) if (Array.isArray(e.sets) && q.setPlan) {
+			m.setPlan = q.setPlan;
+			m.sets = q.sets;
+		} else if (e.sets === null) {
+			if (m.setPlan) m.sets = Math.max(1, m.setPlan.filter((r) => r.setType !== "warmup").length);
+			delete m.setPlan;
+		} else {
+			m.sets = q.sets;
+			delete m.setPlan;
+		}
+		if (has(e, "reps") || has(e, "repsMax")) {
+			m.reps = q.reps;
+			if (q.repsMin) m.repsMin = q.repsMin;
+			else delete m.repsMin;
+		} else if (has(e, "repsMin")) {
+			const lo = Math.round(Number(e.repsMin));
+			if (lo > 0 && lo < (m.reps || 0)) m.repsMin = lo;
+			else delete m.repsMin;
+		}
+		if (m.repsMax > 0 && m.repsMax < m.reps) m.repsMax = m.reps;
+		if (has(e, "weight")) m.weight = e.weight === null ? 0 : q.weight || 0;
+		if (has(e, "seconds") || has(e, "sec")) m.sec = q.sec;
+		if (has(e, "minutes") || has(e, "min")) m.min = q.min;
+		if (has(e, "speed")) m.speed = q.speed;
+	}
+	if (has(e, "superset")) if (p.sg) m.sg = p.sg;
+	else delete m.sg;
+	if (has(e, "alternatives")) if (p.alternatives) m.alternatives = p.alternatives;
+	else delete m.alternatives;
+	OPTIONALS.forEach((k) => {
+		if (!has(e, k)) return;
+		if (e[k] === null || k === "side" && e[k] === false) delete m[k];
+		else if (p[k] !== void 0) m[k] = p[k];
+	});
+	return m;
+}
+/**
+* Parse an AI reply to `routineToLlm(routine)` into a draft that edits `routine` in place.
+* Entries paired with an original carry `was` (its index in routine.ex); `base` is the routine
+* as it was, so the review can say what is new, what changed and what was dropped.
+*/
+function draftFromEdit(raw, routine, targetUnit = "kg") {
+	const data = typeof raw === "string" ? parseReply(raw) : raw;
+	const src = data && data.opengym_routine && Array.isArray(data.routines) ? data.routines.find((r) => r && typeof r === "object") : null;
+	if (!src) throw new Error(t("this isn’t an openGym routine file"));
+	const unit = data.unit === "lb" || data.unit === "kg" ? data.unit : targetUnit;
+	const orig = routine.ex || [];
+	const own = /* @__PURE__ */ new Map();
+	orig.forEach((e) => [e.id, ...e.alternatives || []].forEach((id) => {
+		const n = EXIDX[id] && EXIDX[id].n;
+		if (n && !own.has(n.toLowerCase())) own.set(n.toLowerCase(), id);
+	}));
+	const match = (name) => own.get(name.toLowerCase()) || matchExercise(name);
+	const parsed = routineDraft(src, "e" + uid(), unit, targetUnit, match);
+	const replies = entriesOf(src);
+	const seen = {};
+	const ex = !Array.isArray(src.exercises) ? orig.map((o, i) => ({
+		...structuredClone(o),
+		was: i
+	})) : parsed.ex.map((p, i) => {
+		if (!p.id) return p;
+		const k = seen[p.id] = (seen[p.id] || 0) + 1;
+		const at = orig.map((o, idx) => o.id === p.id ? idx : -1).filter((idx) => idx >= 0)[k - 1];
+		if (at == null) return p;
+		return {
+			...mergeEx(orig[at], replies[i], p, unit, targetUnit),
+			was: at
+		};
+	});
+	const reused = /* @__PURE__ */ new Set();
+	[...new Set(ex.map((e) => e.sg).filter(Boolean))].forEach((sg) => {
+		const olds = [...new Set(ex.filter((e) => e.sg === sg).map((e) => e.was != null ? orig[e.was].sg : null))];
+		const old = olds.length === 1 ? olds[0] : null;
+		if (old && old !== sg && !reused.has(old) && !ex.some((e) => e.sg === old)) {
+			reused.add(old);
+			ex.forEach((e) => {
+				if (e.sg === sg) e.sg = old;
+			});
+		}
+	});
+	cleanupSg(ex);
+	const prog = !has(src, "prog") ? routine.prog : typeof src.prog === "string" && POLICY_NAME[src.prog] ? src.prog : src.prog === null ? void 0 : routine.prog;
+	return {
+		kind: "edit",
+		targetRoutineId: routine.id,
+		name: routine.name,
+		group: "",
+		unit,
+		customEx: [],
+		dropped: 0,
+		base: structuredClone(orig),
+		routines: [{
+			key: "d0",
+			include: true,
+			name: String(src.name || "").trim() || routine.name,
+			emoji: routine.emoji,
+			...prog ? { prog } : {},
+			days: [],
+			ex
+		}]
+	};
+}
+var isPendingAlt = (a) => a && typeof a === "object";
+/** How many decisions are still open in the routines that will be imported. */
+function pendingCount(draft) {
+	let n = 0;
+	(draft.routines || []).filter((r) => r.include !== false).forEach((r) => (r.ex || []).forEach((e) => {
+		if (e.pending && !e.pending.create) n++;
+		(e.alternatives || []).forEach((a) => {
+			if (isPendingAlt(a) && !a.create) n++;
+		});
+	}));
+	return n;
+}
+/**
+* Write the draft's included routines into `s` (call inside store.update) and schedule them
+* according to `dest`. The only place a draft touches the real state.
+*   dest.kind 'library' — routines only, no calendar is touched
+*             'plan'    — each routine's chosen weekdays are set on the active plan; other days keep theirs
+*             'newPlan' — a new plan scheduled from the chosen days; made active only if dest.activate
+*/
+function commitDraft(s, draft, dest = { kind: "library" }) {
+	s.customEx = s.customEx || [];
+	s.routines = s.routines || [];
+	const customFor = (name) => {
+		const n = name.toLowerCase();
+		const same = s.customEx.find((c) => (c.n || "").toLowerCase() === n);
+		if (same) return mergedInto(s, same.id);
+		const id = "c" + uid();
+		s.customEx.push({
+			id,
+			n,
+			bp: guessBodyPart(esToEn(n)),
+			tg: "",
+			eq: "custom",
+			custom: true
+		});
+		return id;
+	};
+	const used = /* @__PURE__ */ new Set();
+	(draft.routines || []).filter((r) => r.include !== false).forEach((r) => (r.ex || []).forEach((e) => {
+		if (e.id && !e.pending) used.add(e.id);
+		(e.alternatives || []).forEach((a) => {
+			if (typeof a === "string") used.add(a);
+		});
+	}));
+	const exIdMap = {};
+	(draft.customEx || []).filter((c) => used.has(c.id)).forEach((c) => {
+		const same = s.customEx.find((x) => (x.n || "").toLowerCase() === (c.n || "").toLowerCase() && x.bp === c.bp);
+		if (same) {
+			exIdMap[c.id] = mergedInto(s, same.id);
+			return;
+		}
+		const nid = uid();
+		exIdMap[c.id] = nid;
+		s.customEx.push({
+			id: nid,
+			n: c.n,
+			bp: c.bp,
+			tg: "",
+			eq: "custom",
+			custom: true,
+			...c.desc ? { desc: c.desc } : {}
+		});
+	});
+	const known = (id) => !!EXIDX[id] || s.customEx.some((c) => c.id === id);
+	const exOf = (r) => {
+		const ex = [];
+		(r.ex || []).forEach((e) => {
+			const { pending, was, ...cfg } = e;
+			let id = cfg.id ? exIdMap[cfg.id] || cfg.id : null;
+			if (pending) id = pending.create ? customFor(pending.name) : null;
+			if (!id) return;
+			const out = {
+				...cfg,
+				id
+			};
+			if (Array.isArray(e.alternatives)) {
+				const alts = [];
+				e.alternatives.forEach((a) => {
+					const aid = isPendingAlt(a) ? a.create ? customFor(a.name) : null : exIdMap[a] || a;
+					if (aid && aid !== id && known(aid) && !alts.includes(aid)) alts.push(aid);
+				});
+				if (alts.length) out.alternatives = alts;
+				else delete out.alternatives;
+			}
+			ex.push(out);
+		});
+		cleanupSg(ex);
+		return ex;
+	};
+	if (draft.kind === "edit") {
+		const r = draft.routines[0];
+		const target = s.routines.find((x) => x.id === draft.targetRoutineId);
+		if (!r || !target) return { routineIds: [] };
+		target.name = r.name || target.name;
+		target.ex = exOf(r);
+		if (r.emoji !== void 0) target.emoji = r.emoji;
+		if (r.prog) target.prog = r.prog;
+		else delete target.prog;
+		return { routineIds: [target.id] };
+	}
+	const written = [];
+	(draft.routines || []).filter((r) => r.include !== false).forEach((r) => {
+		const ex = exOf(r);
+		const group = (r.group ?? draft.group ?? "").trim();
+		const routine = {
+			id: uid(),
+			name: r.name || t("Imported routine"),
+			emoji: r.emoji,
+			...r.prog ? { prog: r.prog } : {},
+			...group ? { group } : {},
+			ex
+		};
+		s.routines.push(routine);
+		written.push({
+			id: routine.id,
+			days: r.days || []
+		});
+	});
+	const result = { routineIds: written.map((w) => w.id) };
+	const assign = Object.fromEntries(written.map((w) => [w.id, w.days]));
+	if (dest.kind === "plan") scheduleRoutines(s, activePlan(s)?.id, assign);
+	else if (dest.kind === "newPlan") {
+		const plan = addPlan(s, dest.planName || draft.name);
+		scheduleRoutines(s, plan.id, assign);
+		result.planId = plan.id;
+		if (dest.activate) s.activePlanId = plan.id;
+	}
+	return result;
+}
+//#endregion
+//#region src/lib/sync-merge.js
+/** JSON with sorted keys, so equal states always serialise the same way. */
+function canon(v) {
+	if (v === void 0) return "undefined";
+	if (v === null || typeof v !== "object") return JSON.stringify(v);
+	if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+	return "{" + Object.keys(v).filter((k) => v[k] !== void 0).sort().map((k) => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
+}
+//#endregion
 //#region src/lib/llm-prompt.js
 function llmPrompt(unit = "kg", current = null) {
 	return `You are writing a strength-training plan for the OpenGYM app.
@@ -28296,6 +28299,7 @@ var routineName = (S, id) => {
 	const r = (S.routines || []).find((x) => x.id === id);
 	return r ? r.name : null;
 };
+var weekIds = (week) => Object.fromEntries(WEEK_ORDER.filter((d) => week && week[d]).map((d) => [DAY[d], week[d]]));
 var weekNames = (S, week) => Object.fromEntries(WEEK_ORDER.filter((d) => week && week[d]).map((d) => [DAY[d], routineName(S, week[d]) || week[d]]));
 function overview(S) {
 	const ws = (S.workouts || []).slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
@@ -28320,7 +28324,8 @@ function overview(S) {
 		activePlan: plan ? {
 			id: plan.id,
 			name: plan.name,
-			week: weekNames(S, plan.week)
+			week: weekNames(S, plan.week),
+			weekIds: weekIds(plan.week)
 		} : null,
 		plans: (S.plans || []).map((p) => ({
 			id: p.id,
@@ -28356,7 +28361,25 @@ function setOut(s) {
 	}));
 	return o;
 }
+var TARGET_KEYS = [
+	"sets",
+	"reps",
+	"repsMin",
+	"repsMax",
+	"weight",
+	"sec",
+	"min"
+];
+var targetOut = (t) => {
+	if (!t || typeof t !== "object") return null;
+	const o = {};
+	TARGET_KEYS.forEach((k) => {
+		if (t[k] != null && t[k] !== "") o[k] = t[k];
+	});
+	return Object.keys(o).length ? o : null;
+};
 function listWorkouts(S, { from, to, limit = 20, offset = 0 } = {}) {
+	if (from && to && from > to) throw new ToolError("bad_range", `"from" (${clip(from, 10)}) is after "to" (${clip(to, 10)}).`);
 	const n = Math.min(Math.max(1, limit | 0), LIMITS.workoutsPerPage);
 	const all = (S.workouts || []).filter((w) => (!from || w.d >= from) && (!to || w.d <= to)).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : (b.start || 0) - (a.start || 0));
 	const page = all.slice(Math.max(0, offset | 0), Math.max(0, offset | 0) + n);
@@ -28368,12 +28391,14 @@ function listWorkouts(S, { from, to, limit = 20, offset = 0 } = {}) {
 			id: w.id,
 			date: w.d,
 			routine: w.name || routineName(S, w.routineId) || null,
+			routineId: w.routineId || null,
 			minutes: w.start && w.end ? Math.round((w.end - w.start) / 6e4) : null,
 			volume: w.vol != null ? Math.round(w.vol) : null,
 			exercises: (w.entries || []).map((e) => ({
 				id: e.id,
 				name: exName(e.id),
 				sets: (e.sets || []).filter((s) => s.done).map(setOut),
+				...targetOut(e.target) ? { target: targetOut(e.target) } : {},
 				...e.substituted ? { substitutedFor: exName(e.plannedId) } : {}
 			}))
 		}))
@@ -28389,6 +28414,40 @@ function resolveExercise(S, ref) {
 	if (own) return own.id;
 	return matchExercise(q);
 }
+var byDate = (a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.start || 0) - (b.start || 0);
+var inActivePlan = (S) => new Set(Object.values((activePlan(S) || {}).week || {}));
+/**
+* One exercise's sessions as the user did them, each judged only against a target it really had:
+* its own recorded target, else the plan of the routine that workout was. A substitute, or a
+* session with no known target, is not judged (hitTarget null) and never counts as a miss.
+*/
+function sessionsOf(S, id) {
+	return (S.workouts || []).slice().sort(byDate).flatMap((w) => {
+		const e = (w.entries || []).find((x) => x.id === id);
+		if (!e || !(e.sets || []).some((s) => s.done)) return [];
+		const r = (S.routines || []).find((x) => x.id === w.routineId);
+		const cfg = e.target || r && (r.ex || []).find((x) => x.id === id) || null;
+		const s = readSession(e, cfg || {});
+		const judged = !e.substituted && !!cfg && s.goal > 0;
+		const sets = (e.sets || []).filter((x) => x.done && countsForProgress(x)).map((x) => s.mode === "time" ? {
+			w: x.w || 0,
+			sec: x.sec || 0
+		} : {
+			w: x.w || 0,
+			r: x.r || 0
+		});
+		return [{
+			date: w.d,
+			routine: w.name || routineName(S, w.routineId) || null,
+			routineId: w.routineId || null,
+			sets,
+			goal: judged ? s.goal : null,
+			hitTarget: judged ? !!s.ok : null,
+			weight: s.weight,
+			...e.substituted ? { substitutedFor: exName(e.plannedId) } : {}
+		}];
+	});
+}
 function exerciseProgress(S, { exercise, limit = 12 } = {}) {
 	const id = resolveExercise(S, exercise);
 	if (!id) throw new ToolError("unknown_exercise", `No exercise matches "${clip(exercise)}".`, { suggestions: searchExercises(S, {
@@ -28396,40 +28455,44 @@ function exerciseProgress(S, { exercise, limit = 12 } = {}) {
 		limit: 5
 	}).results });
 	const n = Math.min(Math.max(1, limit | 0), LIMITS.progressSessions);
-	const routine = (S.routines || []).find((r) => (r.ex || []).some((e) => e.id === id));
-	const cfg = routine ? routine.ex.find((e) => e.id === id) : null;
-	const sessions = sessionsFor(S, id, cfg);
+	const active = inActivePlan(S);
+	const routines = (S.routines || []).filter((r) => (r.ex || []).some((e) => e.id === id)).sort((a, b) => Number(active.has(b.id)) - Number(active.has(a.id)));
+	const sessions = sessionsOf(S, id);
+	const judged = sessions.filter((x) => x.hitTarget !== null);
+	let missed = 0;
+	for (let i = judged.length - 1; i >= 0 && !judged[i].hitTarget && judged[i].weight === judged[judged.length - 1].weight; i--) missed++;
+	const prescriptions = routines.map((r) => {
+		const p = nextPrescription(S, r.ex.find((e) => e.id === id), r);
+		return {
+			routineId: r.id,
+			routine: r.name,
+			inActivePlan: active.has(r.id),
+			kind: p.kind,
+			...p.kind !== "off" ? {
+				weight: p.weight,
+				reps: p.reps,
+				sets: p.sets,
+				seconds: p.sec
+			} : {},
+			policy: p.policy
+		};
+	});
 	const e1rm = e1rmSeries(S, id);
-	const next = cfg ? nextPrescription(S, cfg, routine) : null;
 	return {
 		id,
 		name: exName(id),
 		unit: S.unit || "kg",
-		mode: modeOf(cfg || { id }),
+		mode: modeOf(routines[0] && routines[0].ex.find((e) => e.id === id) || { id }),
 		sessionsLogged: sessions.length,
-		missedInARow: stallCount(sessions),
-		recentSessions: sessions.slice(-n).map((s) => ({
-			date: s.d,
-			weight: s.weight,
-			reps: s.reps,
-			held: s.held,
-			goal: s.goal,
-			hitTarget: s.ok
-		})),
+		missedInARow: missed,
+		recentSessions: sessions.slice(-n).map(({ weight, ...x }) => x),
 		estimated1RM: e1rm.slice(-n).map((p) => ({
 			date: p.d,
 			e1rm: p.y,
 			fromSet: `${p.w} x ${p.r}`
 		})),
-		nextPrescription: next && next.kind !== "off" ? {
-			routine: routine.name,
-			kind: next.kind,
-			weight: next.weight,
-			reps: next.reps,
-			sets: next.sets,
-			seconds: next.sec,
-			policy: next.policy
-		} : null
+		nextPrescription: prescriptions.find((p) => p.kind !== "off") || null,
+		prescriptions
 	};
 }
 function listRoutines(S) {
@@ -28461,23 +28524,76 @@ function routineVersion(S, r) {
 function getRoutine(S, { id } = {}) {
 	const r = (S.routines || []).find((x) => x.id === id);
 	if (!r) throw new ToolError("unknown_routine", `No routine with id "${clip(id)}". Call list_routines for the ids.`);
+	const current = (r.ex || []).map((e) => {
+		const last = sessionsOf(S, e.id).filter((x) => !x.substitutedFor).pop();
+		const p = nextPrescription(S, e, r);
+		return {
+			exercise: exName(e.id),
+			templateWeight: e.weight ?? null,
+			lastWorkingWeight: last ? Math.max(0, ...last.sets.map((x) => x.w || 0)) : null,
+			lastDate: last ? last.date : null,
+			next: p.kind === "off" ? null : {
+				kind: p.kind,
+				weight: p.weight,
+				reps: p.reps
+			}
+		};
+	});
 	return {
 		id: r.id,
 		version: routineVersion(S, r),
 		folder: r.group || null,
-		routine: routineToLlm(r, S.unit || "kg")
+		routine: routineToLlm(r, S.unit || "kg"),
+		current
 	};
 }
+var fold = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+var ES = new Map(LLM_CATALOG.map((c) => [c.n, c.es]));
+/**
+* Exercises matching a query, best first: ones the user trains, then the whole phrase in the name
+* (English, or the Spanish name of a common exercise), then common ones, then shorter names.
+*/
 function searchExercises(S, { query, limit = 10 } = {}) {
 	const n = Math.min(Math.max(1, limit | 0), LIMITS.searchResults);
 	const gear = Array.isArray(S.gear) ? new Set(S.gear) : null;
-	return { results: allExercises(S).filter((e) => matchesExerciseQuery(e, query)).slice(0, n).map((e) => ({
+	const used = {};
+	(S.workouts || []).forEach((w) => (w.entries || []).forEach((e) => {
+		used[e.id] = (used[e.id] || 0) + 1;
+	}));
+	(S.routines || []).forEach((r) => (r.ex || []).forEach((e) => {
+		used[e.id] = (used[e.id] || 0) + 1;
+	}));
+	const q = fold(query).trim();
+	const qWords = q.split(/\s+/).filter(Boolean);
+	const phrase = wordsOf(query).join(" ");
+	const esHit = (e) => {
+		const es = fold(ES.get(e.n));
+		return !!es && qWords.length > 0 && qWords.every((w) => es.includes(w));
+	};
+	const score = (e) => {
+		const name = fold(e.n);
+		const es = fold(ES.get(e.n));
+		let v = 0;
+		if (used[e.id]) v += 1e3 + Math.min(used[e.id], 100);
+		if (name.includes(q) || phrase && wordsOf(e.n).join(" ").includes(phrase)) v += 300;
+		if (es && (es === q || es.startsWith(q))) v += 300;
+		else if (es && es.includes(q)) v += 200;
+		if (ES.has(e.n)) v += 100;
+		if (phrase && phrase.split(" ").every((w) => wordsOf(e.n).includes(w))) v += 50;
+		return v - name.length / 100;
+	};
+	return { results: allExercises(S).filter((e) => matchesExerciseQuery(e, query) || esHit(e)).map((e) => ({
+		e,
+		v: score(e)
+	})).sort((a, b) => b.v - a.v).slice(0, n).map(({ e }) => ({
 		id: e.id,
 		name: e.n,
+		...ES.has(e.n) ? { nameEs: ES.get(e.n) } : {},
 		bodyPart: e.bp || null,
 		target: e.tg || null,
 		equipment: e.eq || null,
 		...e.custom ? { custom: true } : {},
+		...used[e.id] ? { usedByYou: true } : {},
 		...gear && e.eq && e.eq !== "body weight" && !e.custom ? { available: gear.has(e.eq) } : {}
 	})) };
 }
@@ -28606,6 +28722,30 @@ function updateRoutine(S, { id, routine: input, version } = {}) {
 function undoChange(S, change) {
 	if (!change || !change.after) throw new ToolError("unknown_change", "No such change.");
 	const routines = S.routines || [];
+	if (change.tool === "remove_routines") {
+		const back = change.before.routines || [];
+		const plan = change.before.plan || null;
+		if (back.some((r) => routines.some((x) => x.id === r.id)) || plan && (S.plans || []).some((p) => p.id === plan.id)) throw new ToolError("changed_since", "Those routines exist again, so they are not re-added.");
+		S.routines = [...routines, ...back.map((r) => structuredClone(r))];
+		if (plan) S.plans = [...S.plans || [], structuredClone(plan)];
+		return {
+			state: S,
+			change: {
+				tool: "create_routines",
+				routineIds: back.map((r) => r.id),
+				planId: plan ? plan.id : null,
+				before: { routines: [] },
+				after: {
+					routines: back,
+					plan
+				}
+			},
+			summary: {
+				restored: back.map((r) => r.name),
+				plan: plan ? plan.name : null
+			}
+		};
+	}
 	const touched = (change.after.routines || []).map((a) => ({
 		a,
 		cur: routines.find((r) => r.id === a.id)
@@ -28614,9 +28754,17 @@ function undoChange(S, change) {
 	if (drifted.length) throw new ToolError("changed_since", "The routine was changed after this edit, so it is not undone automatically.", { routines: drifted.map(({ a }) => a.name) });
 	if (change.tool === "update_routine") {
 		const prev = change.before.routines[0];
+		const now = snapshot(touched[0].cur);
 		S.routines = routines.map((r) => r.id === prev.id ? structuredClone(prev) : r);
 		return {
 			state: S,
+			change: {
+				tool: "update_routine",
+				routineIds: [prev.id],
+				planId: null,
+				before: { routines: [now] },
+				after: { routines: [snapshot(prev)] }
+			},
 			summary: { restored: prev.name }
 		};
 	}
@@ -28625,10 +28773,24 @@ function undoChange(S, change) {
 		if ((S.workouts || []).some((w) => ids.has(w.routineId)) || Object.values(S.dayPlan || {}).some((v) => ids.has(v)) || (S.plans || []).some((p) => p.id !== change.planId && Object.values(p.week || {}).some((v) => ids.has(v)))) throw new ToolError("changed_since", "These routines are already trained or scheduled elsewhere, so they are kept.");
 		const plan = change.planId ? (S.plans || []).find((p) => p.id === change.planId) : null;
 		if (plan && (S.activePlanId === plan.id || canon(plan) !== canon(change.after.plan))) throw new ToolError("changed_since", "The plan was activated or edited after it was created, so it is kept.");
+		const removed = touched.map((t) => snapshot(t.cur));
 		S.routines = routines.filter((r) => !ids.has(r.id));
 		if (plan) S.plans = S.plans.filter((p) => p.id !== plan.id);
 		return {
 			state: S,
+			change: {
+				tool: "remove_routines",
+				routineIds: [...ids],
+				planId: plan ? plan.id : null,
+				before: {
+					routines: removed,
+					plan: plan ? structuredClone(plan) : null
+				},
+				after: {
+					routines: [],
+					plan: null
+				}
+			},
 			summary: {
 				removed: touched.map((t) => t.a.name),
 				plan: plan ? plan.name : null

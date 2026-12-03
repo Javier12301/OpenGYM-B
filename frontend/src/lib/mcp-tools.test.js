@@ -289,3 +289,128 @@ describe('mcp-tools isolation between accounts (Codex review 2)', () => {
     expect(err(() => withState(now, s => updateRoutine(s, { id: S.routines[0].id, routine: got.routine, version: got.version }))).code).toBe('stale')
   })
 })
+
+describe('mcp-tools: owner test feedback 2026-12-03', () => {
+  const W = (S, extra) => {
+    const w = { id: 'w-' + Math.random().toString(36).slice(2), d: '2099-01-01', entries: [], ...extra }
+    S.workouts.push(w)
+    return w
+  }
+
+  it('the catalogue has no mis-encoded names (sled 45° ...)', () => {
+    expect(Object.values(EXIDX).filter(e => /в°|Â°/.test(e.n || '')).map(e => e.n)).toEqual([])
+  })
+
+  it('search ranks the whole phrase first ("leg press")', () => {
+    const r = withState(demo(), s => searchExercises(s, { query: 'leg press', limit: 5 }))
+    expect(r.results[0].name).toMatch(/leg press/)
+  })
+
+  it('search finds common exercises by their Spanish name', () => {
+    const r = withState(demo(), s => searchExercises(s, { query: 'remo sentado con polea', limit: 5 }))
+    expect(r.results.map(x => x.name)).toContain('cable seated row')
+    const r2 = withState(demo(), s => searchExercises(s, { query: 'remo sentado', limit: 5 }))
+    expect(r2.results.map(x => x.name)).toContain('cable seated row')
+  })
+
+  it('search puts exercises the user trains first', () => {
+    const S = demo()
+    const used = S.workouts[0].entries[0].id
+    const name = EXIDX[used].n
+    const word = name.split(' ').filter(w => w.length > 3).pop()
+    const r = withState(S, s => searchExercises(s, { query: word, limit: 5 }))
+    expect(r.results[0].usedByYou).toBe(true)
+    expect(r.results.findIndex(x => x.id === used)).toBeLessThan(r.results.filter(x => x.usedByYou).length)
+  })
+
+  it('progress lists each set when a session mixes weights', () => {
+    const S = demo()
+    const id = S.routines[0].ex[0].id
+    W(S, { routineId: S.routines[0].id, entries: [{ id, sets: [{ w: 50, r: 12, done: true }, { w: 60, r: 8, done: true }, { w: 60, r: 8, done: true }] }] })
+    const p = withState(S, s => exerciseProgress(s, { exercise: id, limit: 1 }))
+    expect(p.recentSessions[0].sets).toEqual([{ w: 50, r: 12 }, { w: 60, r: 8 }, { w: 60, r: 8 }])
+  })
+
+  it('sessions with no target are not counted as misses', () => {
+    const S = demo()
+    const inRoutines = new Set(S.routines.flatMap(r => r.ex.map(e => e.id)))
+    const id = Object.keys(EXIDX).find(k => !inRoutines.has(k) && EXIDX[k].bp === 'chest')
+    for (let i = 0; i < 5; i++) W(S, { d: '2099-01-0' + (i + 1), entries: [{ id, sets: [{ w: 20, r: 10, done: true }] }] })
+    const p = withState(S, s => exerciseProgress(s, { exercise: id }))
+    expect(p.missedInARow).toBe(0)
+    expect(p.recentSessions.every(x => x.hitTarget === null)).toBe(true)
+  })
+
+  it('substituted sessions are not judged against the planned exercise', () => {
+    const S = demo()
+    const id = S.routines[0].ex[0].id
+    for (let i = 0; i < 4; i++) {
+      W(S, { d: '2099-02-0' + (i + 1), routineId: S.routines[0].id, entries: [{ id, substituted: true, plannedId: S.routines[0].ex[1].id, target: { sets: 3, reps: 12, weight: 100 }, sets: [{ w: 10, r: 5, done: true }] }] })
+    }
+    const p = withState(S, s => exerciseProgress(s, { exercise: id }))
+    expect(p.recentSessions.slice(-1)[0].hitTarget).toBe(null)
+    expect(p.missedInARow).toBeLessThan(4)
+  })
+
+  it('the prescription comes from the routine in the active plan, one per routine', () => {
+    const S = demo()
+    const active = S.routines.find(r => Object.values(S.plans.find(p => p.id === S.activePlanId).week).includes(r.id))
+    const id = active.ex[0].id
+    const idle = { ...structuredClone(active), id: 'r-idle', name: 'Old routine' }
+    S.routines.unshift(idle)
+    S.plans.push({ id: 'p-old', name: 'Mi plan', week: { 2: 'r-idle' } })
+    const p = withState(S, s => exerciseProgress(s, { exercise: id }))
+    expect(p.nextPrescription.routine).toBe(active.name)
+    expect(p.prescriptions.map(x => x.routine)).toEqual([active.name, 'Old routine'])
+    expect(p.prescriptions[0].inActivePlan).toBe(true)
+    expect(p.prescriptions[1].inActivePlan).toBe(false)
+  })
+
+  it('list_workouts refuses from > to, and links routines and targets', () => {
+    const S = demo()
+    expect(err(() => withState(S, s => listWorkouts(s, { from: '2026-12-01', to: '2026-01-01' }))).code).toBe('bad_range')
+    W(S, { d: '2099-05-05', routineId: S.routines[0].id, entries: [{ id: S.routines[0].ex[0].id, target: { sets: 3, reps: 10, repsMin: 8, weight: 40 }, sets: [{ w: 40, r: 10, done: true }] }] })
+    const w = withState(S, s => listWorkouts(s, { limit: 1 })).workouts[0]
+    expect(w.routineId).toBe(S.routines[0].id)
+    expect(w.exercises[0].target).toEqual({ sets: 3, reps: 10, repsMin: 8, weight: 40 })
+  })
+
+  it('the overview links the week to routine ids', () => {
+    const S = demo()
+    const o = withState(S, s => overview(s))
+    const ids = Object.values(o.activePlan.weekIds)
+    expect(ids.length).toBeGreaterThan(0)
+    expect(ids.every(id => S.routines.some(r => r.id === id))).toBe(true)
+  })
+
+  it('get_routine shows what the user actually lifts next to the template', () => {
+    const S = demo()
+    const r = S.routines[0]
+    const got = withState(S, s => getRoutine(s, { id: r.id }))
+    expect(got.current.length).toBe(r.ex.length)
+    expect(got.current[0]).toHaveProperty('templateWeight')
+    expect(got.current[0]).toHaveProperty('lastWorkingWeight')
+  })
+
+  it('an undo is itself a change that can be undone', () => {
+    const S = demo()
+    const id = S.routines[0].id
+    const g = withState(S, s => getRoutine(s, { id }))
+    g.routine.routines[0].exercises[0].sets = 6
+    const up = withState(S, s => updateRoutine(s, { id, routine: g.routine, version: g.version }))
+    const back = withState(up.state, s => undoChange(s, up.change))
+    expect(back.change).toBeTruthy()
+    const again = withState(back.state, s => undoChange(s, back.change))
+    expect(again.state.routines.find(r => r.id === id).ex[0].sets).toBe(6)
+  })
+
+  it('undoing the undo of a creation brings the routines back', () => {
+    const S = demo()
+    const c = withState(S, s => createRoutines(s, { routines: plan([PUSH]) }))
+    const back = withState(c.state, s => undoChange(s, c.change))
+    expect(back.change).toBeTruthy()
+    const again = withState(back.state, s => undoChange(s, back.change))
+    expect(again.state.routines.length).toBe(S.routines.length + 1)
+    expect(again.state.plans.length).toBe(c.state.plans.length)
+  })
+})
