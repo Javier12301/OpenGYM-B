@@ -316,10 +316,54 @@ cambio de app y vuelta correcto.
 El usuario prueba la app OFFLINE (y opcionalmente APK debug en su teléfono) y aprueba merge
 `next`→`master`, despliegue de 004/005 + `sync-push` v2, y alcance de la Entrega 2.
 
-### Fases 3–7 (se detallan al llegar)
-- **3 Registro:** `plates.js` adaptado (discos/barra/lingotes, total/por lado) con config por
-  ejercicio en `S.equipment`; drop sets `set.drops:[{w,r}]` (volumen suma segmentos; no PR ni
-  progresión); reps reales vs objetivo ("Incompleta" como etiqueta de `failed`); RIR/RPE existente.
+### Fase 3 — Registro (2026-12-02, en `dev`, sin desplegar)
+Criterio del dueño para toda la fase: **sutil, sin relleno**. Una línea corta por cosa y nada nuevo
+en pantalla cuando todo va bien.
+- 3a `ba35a8eaf` **Discos.** `lib/plates.js` adapta el `plateStack` del upstream (AGPL), con
+  almacenamiento propio:
+  - `S.plates = { kg: [tamaños], lb: [...], bar }`.
+  - `S.equipment[exId] = { kind: bar|single|none, bar }`, agregado a `MAPS` en `sync-merge.js` para
+    que se combine por ejercicio.
+  - El tipo por defecto sale del `eq`: barbell/EZ/trap/smith → barra; weighted/sled → un lado.
+  - En la UI, una línea tenue bajo la **próxima serie sin tildar** ("20 + 1,25 por lado"). Si el
+    peso no llega al de la barra, no se muestra nada. Al tocarla se abre la hoja Discos: tipo, barra
+    del ejercicio y discos del gym.
+  - Desviación: los discos del gym se editan en esa hoja y no en Ajustes, para no sumar una fila más.
+- 3b `cc86adda2` **Drop sets.** Se guardan como `set.drops: [{w, r}]` y se agregan con "Añadir drop"
+  desde el menú del número de la serie. Se ven como sub-filas con sangría y ↓.
+  - `setVolume()` suma los segmentos.
+  - Récords, 1RM y progresión leen solo el `w/r` de la serie.
+  - `setLabel` muestra "100×8 ↓80×4".
+  - Export: JSON `drops` y Markdown en línea. El CSV agrega una columna final `drops`
+    ("80x4;60x5"), así que pasa a 15 columnas y una reimportación nunca lee un drop como serie.
+- 3c `cb03815d4` **Reps reales y serie Incompleta**, según lo que aconsejan los entrenadores
+  (autorregulación), decidido con el dueño:
+  - El piso de reps se calcula (fila del plan o mínimo del rango) y no se guarda.
+  - Al tildar una serie de trabajo bajo el piso se marca `result='failed'` sola; en la UI es
+    "Incompleta" con ✗ amarillo. Destildarla quita la marca.
+  - Debajo aparece una línea tenue:
+    - Faltaron 1–2 reps: "mantén el peso".
+    - Faltaron 3 o más: link "Bajar a X kg" para las series siguientes. X sale de Epley de esa
+      serie despejado para el piso, redondeado hacia abajo a 2,5 kg / 5 lb.
+    - "⋯" ofrece "Completar con drop" (las reps que faltaron) y "Terminar ejercicio".
+  - Fuera de la marca, nada se aplica solo.
+  - `setLabel` muestra ✗ en lugar de "[failed]".
+- 3d **RIR/RPE** ya existía completo (Ajustes → Esfuerzo por serie). Se verificó que la fila de drop se
+  alinea con la columna RIR.
+- Review de Codex (`c407aa018`): 7 hallazgos P2, todos confirmados y corregidos con tests:
+  - El CSV ahora importa la columna `drops`.
+  - El Markdown conserva los drops de las series con peso corporal.
+  - El piso de reps del plan se busca por orden de series de trabajo.
+  - Epley por lado en ejercicios unilaterales.
+  - La marca automática se registra en `autoFail`, para que destildar la quite aunque ya se hayan
+    corregido las reps.
+  - "Bajar a" nunca sube un back-off más liviano.
+  - La sugerencia aparece aunque las series se tilden fuera de orden.
+  - Los tests de estos fixes se escribieron después del fix, a partir de los escenarios de Codex.
+- Puerta: 590 Vitest y 68 Playwright, con `test:visual` sin cambios. Emulador OFFLINE: capturas en
+  `_private-fixtures/screens/f3-*` (línea de discos, hoja, drop con RIR, línea de incompleta).
+
+### Fases 4–7 (se detallan al llegar)
 - **4 Catálogo:** favoritos/recientes, ranking, alias, perfil de equipamiento, duplicados de
   `customEx` sin borrar, alternativas por músculo/equipamiento.
 - **5 MCP:** Edge Function (`@modelcontextprotocol/sdk` en Deno) + OAuth server de Supabase;
@@ -388,6 +432,9 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 | 2026-12-02 | Nombres ES por `exName()` sin tocar `ex.n` | Importadores, export y planes compartidos dependen del nombre EN |
 | 2026-12-02 | Permiso de notificaciones al empezar el entreno | El diálogo aparecía en mitad de una serie |
 | 2026-12-02 | Atrás sin hojas abiertas sigue yendo a Inicio | El entreno activo no se pierde y se retoma con "Seguir"; coherente con las pestañas |
+| 2026-12-02 | Serie corta → Incompleta automática + una sugerencia (mantener / bajar a X), nada más automático | Autorregulación estándar; el dueño pidió UI sutil |
+| 2026-12-02 | Piso de reps calculado, no guardado en la serie | Sin migración; vale para todo el historial |
+| 2026-12-02 | Drops en el CSV como columna final, no como filas | Una reimportación no los convierte en series de trabajo |
 | 2026-12-01 | Variante `.local` vía `adb reverse` a 127.0.0.1 + network config solo en debug | 10.0.2.2 por http es contenido mixto dentro de la app https |
 
 ## 8. Pendientes del usuario 🔒
@@ -419,7 +466,10 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 - **Selector de día por carpetas (`7e5f4f2c8`):** asignar día / cambiar este día agrupa rutinas por
   colección (`components/RoutinePickList.jsx`, `e2e/day-picker.spec.js`). Instalado y verificado en el
   teléfono. Tests: 552 Vitest + 40 Playwright.
-- **Próximo chat:** trabajar en el emulador (variantes offline/local). Pendiente: merge next→master y
+- **2026-12-02 (sesión Fase 3):** Fase 3 terminada en `dev` (`ba35a8eaf`..`c407aa018`, ver sección
+  Fase 3). Sin push, sin merge a `master` y sin APK al teléfono: pendiente del OK del dueño. Siguiente:
+  que el dueño pruebe la Fase 3 en el emulador o con una APK debug, y después la Fase 4 (Catálogo).
+- **Próximo chat (anterior):** trabajar en el emulador (variantes offline/local). Pendiente: merge next→master y
   push (OK usuario), luego Entrega 2 / Fase 3 (discos, drop sets, reps reales, RIR). Mejoras: ofrecer
   restaurar backup de signout tras re-login; UI y tope para `_conflicts`.
 - **Siguiente tarea (hecho el re-login):** el dueño inicia sesión de nuevo en el teléfono → verificar en servidor
