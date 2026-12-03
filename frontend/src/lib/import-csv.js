@@ -78,6 +78,7 @@ const COLUMNS = [
   ['seconds', ['seconds', 'duration seconds']],
   ['time', ['time', 'duration']],
   ['setType', ['set type', 'settype']],   // 'settype': the app's own CSV export
+  ['drops', ['drops']],                   // the app's own export: "80x4;60x5"
   ['note', ['comment', 'comments', 'notes', 'note']],
 ]
 
@@ -389,6 +390,12 @@ export function parseWorkoutCSV(text, { unit = 'kg' } = {}) {
       : { w, r: reps || 0, done: true, u: rowUnit }
     // Kept as a warm-up: imported as a working set it counted toward volume, progression and PRs.
     if (warm) set.setType = 'warmup'
+    // Drop segments from the app's own export, in the row's unit like the set itself.
+    if (!isCardio) {
+      const drops = String(cell(r, 'drops') || '').split(';').map(x => x.trim().match(/^([\d.,]+)x(\d+)$/i)).filter(Boolean)
+        .map(m => ({ w: num(m[1]), r: Math.round(num(m[2])) }))
+      if (drops.length) set.drops = drops
+    }
     // Effort rides along only where the app can show it again: a weighted rep set. A treadmill
     // row with an RPE would have nowhere to put it. A set is kept on one scale, so a file
     // carrying both columns is read as RIR — the same precedence setLabel reads them back with.
@@ -442,7 +449,12 @@ export function parseWorkoutCSV(text, { unit = 'kg' } = {}) {
   const workouts = days.map(day => {
     const d = day.d
     const entries = [...day.ex.entries()].map(([id, ss]) => {
-      const conv2 = ss.map(({ u, ...s }) => (s.w !== undefined ? { ...s, w: convRow({ ...s, u }) } : s))
+      const conv2 = ss.map(({ u, ...s }) => {
+        if (s.w === undefined) return s
+        const out = { ...s, w: convRow({ ...s, u }) }
+        if (s.drops) out.drops = s.drops.map(d => ({ ...d, w: convRow({ w: d.w, u }) }))
+        return out
+      })
       const mx = Math.max(0, ...conv2.filter(countsForVolume).map(s => s.w || 0))
       return { id, sets: conv2, topW: mx || null }
     })

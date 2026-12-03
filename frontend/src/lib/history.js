@@ -195,8 +195,11 @@ export const countsForPR = s => setTypeOf(s) === 'working' && setResultOf(s) ===
 export function repFloorAt(entry, i) {
   const cfg = { ...((entry && entry.target) || {}), id: entry && entry.id }
   if (modeOf(cfg) !== 'reps') return 0
+  // Matched by working-set ordinal, not by position: a session that skipped or dropped its
+  // warm-ups (or was compacted by a swap) still lines its working sets up with the working rows.
   if (hasSetPlan(cfg)) {
-    const row = planRows(cfg)[i]
+    const k = ((entry && entry.sets) || []).slice(0, i).filter(x => setTypeOf(x) === 'working').length
+    const row = planRows(cfg).filter(r => r.setType === 'working')[k]
     if (row) return row.repsMin > 0 ? row.repsMin : (row.reps || 0)
   }
   return repRange(cfg).min
@@ -221,8 +224,10 @@ export function missAdvice(entry, i, unit) {
   if (!(s.w > 0)) return { miss, kind: 'note' }
   if (miss <= 2) return { miss, kind: 'keep' }
   const step = unit === 'lb' ? 5 : 2.5
-  const floor = repFloorAt(entry, i)
-  let w = Math.floor(s.w * (1 + (s.r || 0) / 30) / (1 + floor / 30) / step) * step
+  // Epley reads reps against one limb: a per-side set logs the total, so both halve.
+  const per = isPerSide({ ...(entry.target || {}), id: entry.id }) ? 2 : 1
+  const floor = repFloorAt(entry, i) / per
+  let w = Math.floor(s.w * (1 + (s.r || 0) / per / 30) / (1 + floor / 30) / step) * step
   if (w >= s.w) w = s.w - step
   return { miss, kind: 'lower', w: Math.max(0, Math.round(w * 100) / 100) }
 }

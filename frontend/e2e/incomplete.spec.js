@@ -68,3 +68,44 @@ test('more: finish with a drop of the missing reps, or end the exercise', async 
   await page.getByTestId('advice-end').click()
   await expect.poll(async () => (await state(page)).length).toBe(1)
 })
+
+// Codex review of Fase 3.
+test('a corrected rep count loses the automatic mark on uncheck/recheck', async ({ seeded: page }) => {
+  await start(page, [row({ r: 5 }), row()])
+  const first = page.locator('.setrow').first()
+  await first.locator('.chk').click()
+  await expect(page.getByTestId('set-class').first()).toHaveText('✗')
+  await first.locator('.chk').click()                         // uncheck
+  await first.locator('.stp.r button').last().click()          // 5 → 6
+  await first.locator('.stp.r button').last().click()          // 6 → 7
+  await first.locator('.stp.r button').last().click()          // 7 → 8
+  await first.locator('.chk').click()
+  await expect(page.getByTestId('set-class').first()).toHaveText('1')
+  const s0 = (await state(page))[0]
+  expect([s0.result, s0.autoFail]).toEqual([undefined, undefined])
+})
+
+test('a mark chosen by hand survives uncheck', async ({ seeded: page }) => {
+  await start(page, [row({ r: 5 }), row()])
+  await page.getByTestId('set-class').first().click()
+  await page.getByTestId('set-result-failed').click()
+  const chk = page.locator('.setrow').first().locator('.chk')
+  await chk.click(); await chk.click()
+  expect((await state(page))[0].result).toBe('failed')
+})
+
+test('lowering never raises a lighter back-off', async ({ seeded: page }) => {
+  await start(page, [row({ w: 100, r: 2 }), row({ w: 60, r: 12 }), row({ w: 100 })])
+  await page.locator('.setrow').first().locator('.chk').click()
+  await page.getByTestId('advice-lower').click()
+  const ws = (await state(page)).map(s => s.w)
+  expect(ws[1]).toBe(60)
+  expect(ws[2]).toBeLessThan(100)
+})
+
+test('a short set checked after a later one still gets its line', async ({ seeded: page }) => {
+  await start(page, [row({ r: 5 }), row(), row()])
+  await page.locator('.setrow').nth(2).locator('.chk').click()
+  await page.locator('.setrow').first().locator('.chk').click()
+  await expect(page.getByTestId('set-advice')).toHaveCount(1)
+})

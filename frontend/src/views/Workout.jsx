@@ -159,15 +159,25 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
   )
   // After a short set: one muted line under the most recent checked set, gone as soon as the
   // next one is checked. A suggestion, never applied on its own.
-  const lastDone = entry.sets.reduce((k, x, j) => (x.done ? j : k), -1)
-  const advice = mode === 'reps' && lastDone >= 0 ? missAdvice(entry, lastDone, S.unit) : null
+  // The short set the line belongs to: the last checked set whose next set is still open, so a
+  // set checked out of order (3 first, then a short 1) still gets its say.
+  let lastDone = -1, advice = null
+  if (mode === 'reps') for (let j = entry.sets.length - 1; j >= 0; j--) {
+    if (!entry.sets[j].done || (j + 1 < entry.sets.length && entry.sets[j + 1].done)) continue
+    const a = missAdvice(entry, j, S.unit)
+    if (a) { lastDone = j; advice = a; break }
+  }
   const ahead = advice ? entry.sets.map((x, j) => j).filter(j => j > lastDone && !entry.sets[j].done) : []
-  const lowerAhead = w => ahead.forEach(j => onField(j, 'w', w))
+  // Lowering only ever brings a heavier working set down to the suggestion — a planned back-off
+  // already lighter than that, or a warm-up, is left as it is.
+  const toLower = advice && advice.kind === 'lower'
+    ? ahead.filter(j => setTypeOf(entry.sets[j]) === 'working' && (entry.sets[j].w || 0) > advice.w) : []
+  const lowerAhead = w => toLower.forEach(j => onField(j, 'w', w))
   const trailing = () => { let n = 0; for (let j = entry.sets.length - 1; j > lastDone && !entry.sets[j].done; j--) n++; return n }
   const adviceLine = advice && <div className="setadvice" data-testid="set-advice" key="advice">
     <span>{t('−{0} reps', advice.miss)}</span>
     {ahead.length > 0 && advice.kind === 'keep' && <span>· {t('keep the weight')}</span>}
-    {ahead.length > 0 && advice.kind === 'lower' && <button className="link" data-testid="advice-lower" onClick={() => lowerAhead(advice.w)}>{t('Lower to {0} {1}', fmtPlate(advice.w), S.unit)}</button>}
+    {toLower.length > 0 && <button className="link" data-testid="advice-lower" onClick={() => lowerAhead(advice.w)}>{t('Lower to {0} {1}', fmtPlate(advice.w), S.unit)}</button>}
     <button className="more" aria-label={t('More')} data-testid="advice-more"
       onClick={() => missMoreSheet(
         !(bw && !added) ? () => setDrops(lastDone, [...dropsOf(entry.sets[lastDone]), { w: Math.max(0, Math.round((entry.sets[lastDone].w || 0) * 0.8 / step) * step), r: advice.miss }]) : null,
@@ -211,7 +221,7 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
             marker replaces the number only when there is something to say. */}
         <button className={'n n-cls ' + setClassOf(s)} data-testid="set-class"
           aria-label={t('How did this set go?')}
-          onClick={() => setClassSheet(s, (k, v) => onField(i, k, v === 'working' || v === 'completed' ? null : v),
+          onClick={() => setClassSheet(s, (k, v) => { if (k === 'result') onField(i, 'autoFail', null); onField(i, k, v === 'working' || v === 'completed' ? null : v) },
             mode === 'reps' && !(bw && !added) ? () => addDrop(i) : null)}>
           {setClassMark(s) || nums[i]}
         </button>
@@ -341,10 +351,10 @@ function ActiveWorkout() {
       // applied without asking, and undone by unchecking or from the set's menu. Unchecking a
       // short set drops the mark so a corrected rep count is judged again.
       const s = e.sets[i]
-      if (m === 'reps' && shortfall(e, i) > 0) {
-        if (s.done && setResultOf(s) === 'completed') s.result = 'failed'
-        else if (!s.done && setResultOf(s) === 'failed') delete s.result
-      }
+      // `autoFail` tells our own mark from one the user chose, so a mark the app made is the one
+      // unchecking takes back — whatever the reps say by then — and a manual one is left alone.
+      if (s.done && m === 'reps' && shortfall(e, i) > 0 && setResultOf(s) === 'completed') { s.result = 'failed'; s.autoFail = true }
+      else if (!s.done && s.autoFail) { delete s.result; delete s.autoFail }
       if (e.sets[i].done) {
         beep(S.sound, 1040, 0.12); vibrate(30)
         const isLastExInUnit = idx === unit[unit.length - 1]

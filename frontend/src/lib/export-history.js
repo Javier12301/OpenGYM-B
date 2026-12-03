@@ -117,6 +117,7 @@ export const toJSON = (S, workouts, range) => ({
   })
 })
 
+const dropsMd = (set, unit, sign) => dropsOf(set).map(d => ` ↓ ${sign}${valueOf(d, 'w')}${unit} × ${valueOf(d, 'r')}`).join('')
 const markdownSet = (entry, set, unit) => {
   const mode = modeOf(cfgOf(entry))
   if (mode === 'cardio') return `${valueOf(set, 'min')} min @ ${valueOf(set, 'speed')} km/h` + tailOf(set)
@@ -124,9 +125,9 @@ const markdownSet = (entry, set, unit) => {
   const reps = valueOf(set, 'r')
   if (isBw(cfgOf(entry))) {
     const added = set && Number(set.w) > 0 ? '+' + valueOf(set, 'w') + unit + ' × ' : ''
-    return added + reps + tailOf(set)
+    return added + reps + dropsMd(set, unit, '+') + tailOf(set)
   }
-  return `${valueOf(set, 'w')}${unit} × ${reps}` + dropsOf(set).map(d => ` ↓ ${valueOf(d, 'w')}${unit} × ${valueOf(d, 'r')}`).join('') + tailOf(set)
+  return `${valueOf(set, 'w')}${unit} × ${reps}` + dropsMd(set, unit, '') + tailOf(set)
 }
 
 export const toMarkdown = (S, workouts, range) => {

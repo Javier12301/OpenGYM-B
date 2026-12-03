@@ -55,3 +55,22 @@ describe('labels and export', () => {
     expect(toMarkdown(S, W)).toContain('100kg × 8 ↓ 80kg × 4 ↓ 60kg × 5')
   })
 })
+
+// Codex review of Fase 3.
+import { parseWorkoutCSV } from './import-csv.js'
+import { toCSV } from './export-history.js'
+
+describe('review fixes', () => {
+  it('CSV export → import keeps the drops (decimal comma included) and their volume', () => {
+    const W = [{ d: '2026-08-31', name: 'X', entries: [{ id: LIFT, target: { mode: 'reps' }, sets: [drop({ drops: [{ w: 82.5, r: 4 }] })] }] }]
+    const back = parseWorkoutCSV(toCSV({ unit: 'kg' }, W), { unit: 'kg' })
+    const set = back.workouts[0].entries[0].sets[0]
+    expect(set.drops).toEqual([{ w: 82.5, r: 4 }])
+    expect(back.workouts[0].vol).toBe(800 + 330)
+  })
+  it('Markdown keeps the drops of a weighted bodyweight set', () => {
+    const BW = EXDB.find(e => e.eq === 'body weight').id
+    const W = [{ d: '2026-08-31', name: 'X', entries: [{ id: BW, target: { mode: 'reps', bodyweight: true }, sets: [{ w: 10, r: 8, done: true, drops: [{ w: 5, r: 4 }] }] }] }]
+    expect(toMarkdown({ unit: 'kg' }, W)).toContain('+10kg × 8 ↓ +5kg × 4')
+  })
+})
