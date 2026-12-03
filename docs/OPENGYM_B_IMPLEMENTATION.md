@@ -363,7 +363,7 @@ en pantalla cuando todo va bien.
 - Puerta: 590 Vitest y 68 Playwright, con `test:visual` sin cambios. Emulador OFFLINE: capturas en
   `_private-fixtures/screens/f3-*` (línea de discos, hoja, drop con RIR, línea de incompleta).
 
-### Fase 4 — Catálogo (plan, 2026-12-02)
+### Fase 4 — Catálogo (hecho en `dev`, 2026-12-02)
 Mismo criterio que la Fase 3: sutil, sin relleno. Port adaptado del upstream (`favourites.js`,
 `exercise-aliases.js`, `equipment.js`, `exercise-merge.js`, `exercise-substitutes.js`) a versiones
 más chicas. Todo el estado nuevo es aditivo y por clave (`MAPS` del sync), así que las APK viejas lo
@@ -407,6 +407,37 @@ ignoran.
 - **6 Live Coach:** `active` sincronizado como subdocumento con revisión; comandos idempotentes;
   "solo hoy" vs "cambiar rutina".
 - **7 Release:** regresión, backup/restore, RLS, APK firmada sobre la anterior, versión `1.5.0-b`.
+
+
+**Estado (2026-12-02):** hecho en `dev`.
+- Commits: `bdee75536` (4a/4b), `16e5789c8` (4c), `562956340` (4e), `38c170063` (4d), `ebf1bcadc` (estilo)
+  y `8db4e78e5` (fixes de Codex).
+- Módulos: `lib/catalog.js` y `lib/exercise-merge.js`.
+- Tests: 623 Vitest y 80 Playwright (`e2e/catalog.spec.js`).
+- Capturas: `_private-fixtures/screens/f4-*`.
+
+Diferencias con el plan:
+- `S.favEx` es un mapa `{id:1}`, no una lista, para que el sync lo combine por clave.
+- `MAPS` suma `favEx`, `exAlias` y `exMerged`.
+- "Mostrar todo" es una línea discreta: "N necesitan equipo que no tienes · Ver".
+- Los duplicados se avisan en la ficha y con una línea en la Biblioteca que abre "Posibles duplicados".
+- En los datos del dueño detecta 2: ejercicios propios que se llaman igual que uno del catálogo.
+
+Review de Codex: 2 P1 y 5 P2, todos corregidos con un test cada uno.
+- Uniones opuestas en dos dispositivos (`a→b` y `b→a`) se resuelven al id menor del ciclo. Antes
+  provocaban un push en cada sync.
+- Deshacer revierte solo lo que movió la unión. Antes podía borrar un entreno sincronizado mientras
+  tanto.
+- `applyExerciseMerges` también mueve los ajustes escritos bajo el id viejo y repara la marca `merged`.
+- Al importar, un ejercicio propio ya unido se resuelve a su destino.
+- La búsqueda combina el alias con el nombre real.
+- La normalización está memoizada. Con la caché caliente, cada tecla tarda unos 40 ms en el
+  emulador, render incluido.
+
+Limitaciones:
+- Unir solo se aplica a ejercicios propios. Los del catálogo nunca se unen.
+- Un entreno activo con el ejercicio que se quiere unir bloquea la unión ("termina el entreno primero").
+- Deshacer solo está disponible mientras se ve el toast.
 
 ## 4. Testing
 | Capa | Comando | Qué cubre |
@@ -467,6 +498,8 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 | 2026-12-02 | Nombres ES por `exName()` sin tocar `ex.n` | Importadores, export y planes compartidos dependen del nombre EN |
 | 2026-12-02 | Permiso de notificaciones al empezar el entreno | El diálogo aparecía en mitad de una serie |
 | 2026-12-02 | Atrás sin hojas abiertas sigue yendo a Inicio | El entreno activo no se pierde y se retoma con "Seguir"; coherente con las pestañas |
+| 2026-12-02 | Unir duplicados solo para ejercicios propios, sin borrar (`merged` + `S.exMerged`, aplicado tras cada merge del sync) | El historial y las APK viejas siguen resolviendo el id; otro dispositivo converge |
+| 2026-12-02 | Ciclo de uniones → id menor | Determinista en todos los dispositivos, sin bucles de push |
 | 2026-12-02 | Serie corta → Incompleta automática + una sugerencia (mantener / bajar a X), nada más automático | Autorregulación estándar; el dueño pidió UI sutil |
 | 2026-12-02 | Piso de reps calculado, no guardado en la serie | Sin migración; vale para todo el historial |
 | 2026-12-02 | Drops en el CSV como columna final, no como filas | Una reimportación no los convierte en series de trabajo |
@@ -504,6 +537,9 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 - **2026-12-02 (sesión Fase 3):** Fase 3 terminada en `dev` (`ba35a8eaf`..`c407aa018`, ver sección
   Fase 3). Sin push, sin merge a `master` y sin APK al teléfono: pendiente del OK del dueño. Siguiente:
   que el dueño pruebe la Fase 3 en el emulador o con una APK debug, y después la Fase 4 (Catálogo).
+- **2026-12-02 (sesión Fase 4):** Fase 3 y Fase 4 (Catálogo) en `dev` y subidas a origin, **sin
+  merge a `master`** (falta el OK del dueño) y sin APK al teléfono. Siguiente: Fase 5 (MCP), que primero
+  necesita un plan.
 - **Próximo chat (anterior):** trabajar en el emulador (variantes offline/local). Pendiente: merge next→master y
   push (OK usuario), luego Entrega 2 / Fase 3 (discos, drop sets, reps reales, RIR). Mejoras: ofrecer
   restaurar backup de signout tras re-login; UI y tope para `_conflicts`.
