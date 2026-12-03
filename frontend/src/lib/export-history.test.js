@@ -29,7 +29,11 @@ describe('selectWorkouts', () => {
 })
 
 describe('toCSV', () => {
-  it('has exactly fourteen header columns', () => expect(toCSV(S([]), []).split('\r\n')[0].split(',')).toHaveLength(14))
+  it('has exactly fifteen header columns, drops last', () => {
+    const head = toCSV(S([]), []).split('\r\n')[0].split(',')
+    expect(head).toHaveLength(15)
+    expect(head[14]).toBe('drops')
+  })
   it('escapes commas and quotes in workout names', () => {
     const csv = toCSV(S([]), [workout('2026-08-31', [reps([{ w: 60, r: 10, done: true }])], 'Push, "hard"')])
     expect(csv).toContain('"Push, ""hard"""')
@@ -43,9 +47,15 @@ describe('toCSV', () => {
     const csv = toCSV(S([]), [workout('2026-08-31', [{ id: CARDIO, target: { mode: 'cardio' }, sets: [{ min: 20, speed: 8, done: true }] }])])
     expect(csv).toContain(',kg,,,,,20,8')
   })
-  it('creates fourteen fields for every data row', () => {
+  it('creates fifteen fields for every data row', () => {
     const rows = toCSV(S([]), [workout('2026-08-31', [reps([{ w: 1, r: 1, done: true }]), { id: CARDIO, target: { mode: 'cardio' }, sets: [{ min: 20, speed: 8, done: true }] }])]).split('\r\n')
-    expect(rows.slice(1).every(row => row.split(',').length === 14)).toBe(true)
+    expect(rows.slice(1).every(row => row.split(',').length === 15)).toBe(true)
+  })
+  it('drops go in their own trailing column, never as rows', () => {
+    const csv = toCSV(S([]), [workout('2026-08-31', [reps([{ w: 100, r: 8, drops: [{ w: 80, r: 4 }, { w: 60, r: 5 }], done: true }])])])
+    const rows = csv.split('\r\n')
+    expect(rows).toHaveLength(2)
+    expect(rows[1].endsWith(',80x4;60x5')).toBe(true)
   })
   it('handles empty selections', () => expect(toCSV({}, [])).toMatch(/^date,/))
 })

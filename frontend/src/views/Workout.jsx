@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { exOr } from '../lib/exercises.js'
-import { fmtSec, setNumbers, missingWorkingSets, effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, sideReps, repStep, EFFORT, effortOf, stepEffort, capEffort, setTypeOf, setResultOf, isPRSet, repRange } from '../lib/history.js'
+import { fmtSec, setNumbers, missingWorkingSets, effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, sideReps, repStep, EFFORT, effortOf, stepEffort, capEffort, setTypeOf, setResultOf, isPRSet, repRange, dropsOf } from '../lib/history.js'
 import { fmtNum, fmtDate, todayISO, exCount, DAYN } from '../lib/format.js'
 import { beep, vibrate } from '../lib/sound.js'
 import { t, exName } from '../lib/i18n.js'
@@ -139,6 +139,24 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
   const platesText = nextLoad && (nextLoad.plates.length
     ? nextLoad.plates.map(fmtPlate).join(' + ') + (nextLoad.perSide ? ' ' + t('per side') : '')
     : t('Bar only')) + (nextLoad && nextLoad.missing > 0 ? ` (−${fmtPlate(nextLoad.missing)})` : '')
+  // Drops live on their set as [{ w, r }]; every edit writes the whole list back through the
+  // same onField the set's own cells use, so undo/persist/sync see one ordinary field change.
+  const setDrops = (i, list) => onField(i, 'drops', list.length ? list : null)
+  const dropAt = (i, j, patch) => setDrops(i, dropsOf(entry.sets[i]).map((d, k) => (k === j ? { ...d, ...patch } : d)))
+  // A drop starts about a fifth lighter, on a step you can load; the reps are yours to type.
+  const step = S.unit === 'lb' ? 5 : 2.5
+  const addDrop = i => {
+    const s = entry.sets[i], prev = dropsOf(s)
+    const from = prev.length ? prev[prev.length - 1].w : s.w
+    setDrops(i, [...prev, { w: Math.max(0, Math.round((from || 0) * 0.8 / step) * step) }])
+  }
+  const dropCell = (i, j, d, f, dec) => (
+    <div className={'stp ' + (f === 'w' ? 'w' : 'r')}>
+      <button aria-label={t('Decrease')} onClick={() => dropAt(i, j, { [f]: Math.max(0, Math.round(((d[f] || 0) - (f === 'w' ? step : 1)) * 100) / 100) })}><Icon name="minus" /></button>
+      <span className="val"><NumberField decimal={dec} value={d[f] ?? ''} onChange={v => dropAt(i, j, { [f]: v })} /></span>
+      <button aria-label={t('Increase')} onClick={() => dropAt(i, j, { [f]: Math.round(((d[f] || 0) + (f === 'w' ? step : 1)) * 100) / 100 })}><Icon name="plus" /></button>
+    </div>
+  )
   return <>
     <Media ex={ex} key={entry.id} compact={compact} minimizable />
     <div className="row between" style={{ marginBottom: 6 }}>
@@ -177,7 +195,8 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
             marker replaces the number only when there is something to say. */}
         <button className={'n n-cls ' + setClassOf(s)} data-testid="set-class"
           aria-label={t('How did this set go?')}
-          onClick={() => setClassSheet(s, (k, v) => onField(i, k, v === 'working' || v === 'completed' ? null : v))}>
+          onClick={() => setClassSheet(s, (k, v) => onField(i, k, v === 'working' || v === 'completed' ? null : v),
+            mode === 'reps' && !(bw && !added) ? () => addDrop(i) : null)}>
           {setClassMark(s) || nums[i]}
         </button>
         {cell(s, i, col1, 'w')}
@@ -192,7 +211,14 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
             and only a *completed working* set can show it, so a heavy warm-up stays quiet. */}
         {isPRSet(S, prBase, i) && <span className="setpr" data-testid="set-pr" title={t('New PR:')}><Icon name="trophy" /></span>}
         <Check checked={s.done} onChange={() => onToggle(i)} />
-      </div>, i === nextIdx && platesText && <button key={'pl' + i} className="platesline" data-testid="plates-line"
+      </div>, ...dropsOf(s).map((d, j) => <div key={i + '-d' + j} className={'setrow drop' + (col3 ? ' eff3' : '')} data-testid="drop-row">
+        <span className="n">↓</span>
+        {dropCell(i, j, d, 'w', true)}
+        {dropCell(i, j, d, 'r', false)}
+        {col3 && <span className="eff-sp" />}
+        {timed && <span className="ck-sp" />}
+        <button className="iconbtn dropx" aria-label={t('Remove drop')} onClick={() => setDrops(i, dropsOf(s).filter((_, k) => k !== j))}><Icon name="xmark" /></button>
+      </div>), i === nextIdx && platesText && <button key={'pl' + i} className="platesline" data-testid="plates-line"
         onClick={() => platesSheet(entry.id, s.w)}>{platesText}</button>])}
       {missing > 0 && <div className="setmiss" data-testid="sets-missing">
         <span>{missing === 1 ? t('1 working set missing') : t('{0} working sets missing', missing)}</span>

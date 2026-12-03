@@ -50,3 +50,21 @@ test('set classification: radio rows with short labels, one tap marks the set', 
   await page.getByTestId('set-type-warmup').click()
   await expect(page.getByTestId('set-class').first()).toHaveText('W')
 })
+
+// Fase 3b: a drop is added from the set's own menu and lives on the set as `drops`.
+test('drop set: add from the set menu, edit, remove', async ({ seeded: page }) => {
+  await startWorkout(page)
+  await page.getByTestId('set-class').first().click()
+  await page.getByTestId('set-add-drop').click()
+  const row = page.getByTestId('drop-row')
+  await expect(row).toHaveCount(1)
+  // 40 kg → about a fifth lighter, on a 2.5 step
+  await expect(row.locator('.stp.w input')).toHaveValue(/32[.,]5/)
+  await row.locator('.stp.r button').last().click()
+  await row.locator('.stp.r button').last().click()
+  const drops = () => page.evaluate(() => JSON.parse(localStorage.getItem('gym_state_v1')).active.entries[0].sets[0].drops)
+  await expect.poll(drops).toEqual([{ w: 32.5, r: 2 }])
+  await row.getByRole('button', { name: /Quitar drop|Remove drop/ }).click()
+  await expect(page.getByTestId('drop-row')).toHaveCount(0)
+  await expect.poll(drops).toBe(undefined)
+})

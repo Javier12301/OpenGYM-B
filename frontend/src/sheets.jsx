@@ -1556,7 +1556,7 @@ function ClassChoice({ group, value, label, icon, tint, checked, onPick }) {
     {checked && <Icon name="check" className="lrow-k" />}
   </button>
 }
-function SetClass({ set, onPick, close }) {
+function SetClass({ set, onPick, onDrop, close }) {
   const type = setTypeOf(set)
   const result = setResultOf(set)
   const pick = (k, v) => { onPick(k, v); close() }
@@ -1575,6 +1575,12 @@ function SetClass({ set, onPick, close }) {
         tint={v === 'completed' ? 'var(--acc)' : v === 'failed' ? 'var(--yellow)' : 'var(--red)'}
         onPick={() => pick('result', v)} />)}
     </div>
+    {onDrop && <div className="sect-b" style={{ marginTop: 8 }}>
+      <button className="lrow tap" data-testid="set-add-drop" onClick={() => { onDrop(); close() }}>
+        <span className="lrow-i" style={{ '--tint': 'var(--teal)' }}><Icon name="arrowDown" /></span>
+        <span className="lrow-m"><span className="lrow-t">{t('Add drop')}</span></span>
+      </button>
+    </div>}
     <div className="small muted" style={{ marginTop: 10 }}>{t('Warm-up and invalid sets do not count for volume, records or progression.')}</div>
   </>
 }
@@ -1617,7 +1623,7 @@ function Plates({ exId, w }) {
   </>
 }
 export const platesSheet = (exId, w) => ui().openSheet(() => <Plates exId={exId} w={w} />)
-export const setClassSheet = (set, onPick) => ui().openSheet(close => <SetClass set={set} onPick={onPick} close={close} />)
+export const setClassSheet = (set, onPick, onDrop) => ui().openSheet(close => <SetClass set={set} onPick={onPick} onDrop={onDrop} close={close} />)
 
 /* ============================ workout lifecycle ============================ */
 export function startFlow(routineId) {

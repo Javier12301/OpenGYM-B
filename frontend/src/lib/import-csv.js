@@ -20,7 +20,7 @@
 
 import { EXDB, EXIDX } from './exercises.js'
 import { uid } from './format.js'
-import { countsForVolume } from './history.js'
+import { countsForVolume, setVolume } from './history.js'
 import { esToEn, guessBodyPart } from './import-es.js'
 
 /* ----------------------------------------------------------------- CSV ---- */
@@ -453,7 +453,7 @@ export function parseWorkoutCSV(text, { unit = 'kg' } = {}) {
       id: 'iw' + uid(), d, start, end: end > start ? end : start,
       routineId: null, name: day.name || 'Imported', entries, prs: [],
     }
-    w.vol = entries.reduce((a, e) => a + e.sets.reduce((b, s) => b + (countsForVolume(s) ? (s.w || 0) * (s.r || 0) : 0), 0), 0)
+    w.vol = entries.reduce((a, e) => a + e.sets.reduce((b, s) => b + (countsForVolume(s) ? setVolume(s) : 0), 0), 0)
     return w
   })
 

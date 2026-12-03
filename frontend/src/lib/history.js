@@ -112,9 +112,9 @@ export function setLabel(id, s, cfg) {
   const reps = s.r || 0
   if (isBw({ ...c, id: c.id ?? id })) {
     const load = s.w > 0 ? `+${fmtNum(s.w)} × ` : ''
-    return `${load}${reps}` + effortTail(s) + classTail(s)
+    return `${load}${reps}` + effortTail(s) + dropsTail(s) + classTail(s)
   }
-  return `${fmtNum(s.w || 0)}×${reps}` + effortTail(s) + classTail(s)
+  return `${fmtNum(s.w || 0)}×${reps}` + effortTail(s) + dropsTail(s) + classTail(s)
 }
 // Default config for a freshly added exercise.
 export function defaultConfig(id, mode) {
@@ -368,13 +368,21 @@ export function buildSets(S, cfg) {
   }
   return sets
 }
+// Drop sets (Fase 3): `set.drops` is an optional list of { w, r } segments done straight after
+// the set at a lower weight. Absent on every set written before, and ignored by older builds.
+// The segments are real work, so they add to volume; they are not a performance at a load you
+// chose, so records and progression read the set's own w/r only and never look in here.
+export const dropsOf = s => (s && Array.isArray(s.drops) ? s.drops.filter(d => d && typeof d === 'object') : [])
+export const setVolume = s => dropsOf(s).reduce((v, d) => v + (d.w || 0) * (d.r || 0), (s.w || 0) * (s.r || 0))
+const dropsTail = s => dropsOf(s).map(d => ` ↓${fmtNum(d.w || 0)}×${d.r || 0}`).join('')
+
 export function workoutVolume(w) {
   let v = 0
   // No special case for unilateral work: a per-side set logs its total, so both sides are
   // already in the rep count that arrives here.
   // Warm-ups and invalid sets are excluded: counting a ramp-up as training volume is how a
   // light day starts reading as a heavy one.
-  w.entries.forEach(e => e.sets.forEach(s => { if (s.done && countsForVolume(s)) v += (s.w || 0) * (s.r || 0) }))
+  w.entries.forEach(e => e.sets.forEach(s => { if (s.done && countsForVolume(s)) v += setVolume(s) }))
   return v
 }
 // Working sets actually performed — what the statistics mean by "sets". `setsDone` below

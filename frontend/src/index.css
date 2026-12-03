@@ -564,6 +564,11 @@ h4.sec{
 .sethead .eff-sp{text-align:center}
 .sethead .ck-sp{width:30px;flex:none}
 .setrow{display:flex;align-items:center;gap:8px;padding:7px 0;position:relative}
+.setrow.drop{padding:2px 0 4px}
+.setrow.drop .n{background:none;color:var(--label-2)}
+.setrow.drop .stp button{height:34px}
+.setrow.drop .dropx{width:30px;height:34px;flex:none;color:var(--label-2)}
+.setrow+.setrow.drop::before{display:none}
 .setrow+.setrow::before{
   content:'';position:absolute;left:32px;right:0;top:0;height:var(--hair);background:var(--sep);
 }
@@ -584,7 +589,7 @@ h4.sec{
 .setrow.eff3,.sethead.eff3{gap:6px}
 .setrow.eff3 .stp.w,.sethead.eff3 .w-sp{flex:1.2}
 .setrow.eff3 .stp.r,.sethead.eff3 .r-sp{flex:1}
-.setrow.eff3 .stp.eff,.sethead.eff3 .eff-sp{flex:.85}
+.setrow.eff3 .stp.eff,.setrow.eff3 .eff-sp,.sethead.eff3 .eff-sp{flex:.85}
 .setrow.eff3 .stp button{width:23px}
 .setrow.eff3 .stp.eff button{width:20px}
 .setrow.eff3 .stp .num{font-size:14px}

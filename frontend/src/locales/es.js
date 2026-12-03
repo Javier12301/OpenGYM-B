@@ -14,6 +14,8 @@ export default {
   'On': 'Sí',
   'Off': 'No',
   'Plates': 'Discos',
+  'Add drop': 'Añadir drop',
+  'Remove drop': 'Quitar drop',
   'per side': 'por lado',
   'Bar only': 'Solo la barra',
   'Bar': 'Barra',

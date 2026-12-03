@@ -1,6 +1,6 @@
 import { fmtNum, isoOf } from './format.js'
 import { exOr } from './exercises.js'
-import { fmtSec, isBw, modeOf, setResultOf, setTypeOf, setNumbers } from './history.js'
+import { fmtSec, isBw, modeOf, setResultOf, setTypeOf, setNumbers, dropsOf } from './history.js'
 
 const listOf = value => Array.isArray(value) ? value : []
 const unitOf = S => S && S.unit === 'lb' ? 'lb' : 'kg'
@@ -51,14 +51,17 @@ const setValues = (entry, set, unit) => {
   const type = setTypeOf(set)
   const result = setResultOf(set)
   const base = [type, result]
-  if (mode === 'cardio') return [...base, '', unit, '', '', '', '', valueOf(set, 'min'), valueOf(set, 'speed')]
-  if (mode === 'time') return [...base, valueOf(set, 'w'), unit, '', valueOf(set, 'rir'), valueOf(set, 'rpe'), valueOf(set, 'sec'), '', '']
-  return [...base, valueOf(set, 'w'), unit, valueOf(set, 'r'), valueOf(set, 'rir'), valueOf(set, 'rpe'), '', '', '']
+  if (mode === 'cardio') return [...base, '', unit, '', '', '', '', valueOf(set, 'min'), valueOf(set, 'speed'), '']
+  if (mode === 'time') return [...base, valueOf(set, 'w'), unit, '', valueOf(set, 'rir'), valueOf(set, 'rpe'), valueOf(set, 'sec'), '', '', '']
+  return [...base, valueOf(set, 'w'), unit, valueOf(set, 'r'), valueOf(set, 'rir'), valueOf(set, 'rpe'), '', '', '', dropsCell(set)]
 }
+// Drops go in one trailing column ("80x4;70x4") rather than rows of their own, so a re-import
+// never reads a drop as a working set.
+const dropsCell = set => dropsOf(set).map(d => `${valueOf(d, 'w') || 0}x${valueOf(d, 'r') || 0}`).join(';')
 
 export const toCSV = (S, workouts) => {
   const unit = unitOf(S)
-  const rows = [['date', 'workout', 'exercise', 'set', 'setType', 'result', 'weight', 'unit', 'reps', 'rir', 'rpe', 'seconds', 'minutes', 'speed']]
+  const rows = [['date', 'workout', 'exercise', 'set', 'setType', 'result', 'weight', 'unit', 'reps', 'rir', 'rpe', 'seconds', 'minutes', 'speed', 'drops']]
   listOf(workouts).forEach(workout => {
     listOf(workout && workout.entries).forEach(entry => {
       // Numbered as on screen: warm-ups are "W", working sets count 1, 2, 3 on their own.
@@ -86,6 +89,8 @@ const jsonSet = (entry, set, index, label) => {
   } else {
     if (set && set.w != null) out.weight = set.w
     if (set && set.r != null) out.reps = set.r
+    const drops = dropsOf(set)
+    if (drops.length) out.drops = drops.map(d => ({ weight: d.w || 0, reps: d.r || 0 }))
   }
   if (set && set.rir != null) out.rir = set.rir
   if (set && set.rpe != null) out.rpe = set.rpe
@@ -121,7 +126,7 @@ const markdownSet = (entry, set, unit) => {
     const added = set && Number(set.w) > 0 ? '+' + valueOf(set, 'w') + unit + ' × ' : ''
     return added + reps + tailOf(set)
   }
-  return `${valueOf(set, 'w')}${unit} × ${reps}` + tailOf(set)
+  return `${valueOf(set, 'w')}${unit} × ${reps}` + dropsOf(set).map(d => ` ↓ ${valueOf(d, 'w')}${unit} × ${valueOf(d, 'r')}`).join('') + tailOf(set)
 }
 
 export const toMarkdown = (S, workouts, range) => {
