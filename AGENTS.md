@@ -44,7 +44,7 @@ assets of another variant. In Git Bash set `MSYS_NO_PATHCONV=1` for adb/CDP args
 - No push, merge to `master`, release or destructive git without the owner's OK.
 
 ## Working rules
-- Small commits on the phase branch (`phase/N-*` → `next`); `master` is untouched until approved.
+- Work only on `dev` (small commits, no extra branches). `master` = approved releases; merge `dev` → `master` only with the owner's OK.
 - Bug fix = failing test first (Vitest for logic, `supabase/tests` for DB/RLS/sync, Playwright for UI).
   No coverage for its own sake; no snapshot updates to hide bugs.
 - Visual changes are verified on the emulator (before/after screenshots), not just by compiling.

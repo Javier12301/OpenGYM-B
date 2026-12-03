@@ -395,7 +395,7 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 4. Checkpoint de la Entrega 1.
 
 ## Handoff
-- **Rama de trabajo:** `next` (Fases 0–2 + `fix/expired-session`). `master` intacto, sin push.
+- **Rama de trabajo:** solo `dev` (2026-12-02: todo lo de `next`/`phase/*`/`fix/*` se integró en `master` y `dev`, ramas borradas). Commits directos en `dev`; `dev` → `master` solo con OK del usuario.
 - **Desplegado 2026-12-02 (OK del dueño):** respaldo previo en `_private-fixtures/prod-backups/
   2026-12-02-pre-005-{data,schema}.sql` y copia del teléfono en `_private-fixtures/phone-backup-2026-12-02/`;
   migración 005 aplicada; `sync-push` v4 desplegada (CLI, `verify_jwt` intacto); APK normal debug
