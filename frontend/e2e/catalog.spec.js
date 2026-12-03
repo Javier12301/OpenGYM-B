@@ -60,3 +60,21 @@ test('settings: equipment sheet toggles a piece and offers "I have everything"',
   await page.getByRole('button', { name: /Tengo de todo|I have everything/ }).click()
   expect(await page.evaluate(() => 'gear' in JSON.parse(localStorage.getItem('gym_state_v1')))).toBe(false)
 })
+
+test('change exercise suggests similar ones and swaps to one in a tap', async ({ seeded: page }) => {
+  await page.evaluate(() => {
+    const S = JSON.parse(localStorage.getItem('gym_state_v1'))
+    S.active = { id: 'a-s', d: '2026-12-01', start: Date.now(), routineId: null, name: 'S', bw: null, cur: 0,
+      entries: [{ id: '0025', target: { sets: 2, reps: 8 }, sets: [{ w: 60, r: 8, done: false }, { w: 60, r: 8, done: false }] }] }
+    S._ts = Date.now()
+    localStorage.setItem('gym_state_v1', JSON.stringify(S))
+  })
+  await page.reload()
+  await page.goto('/#/workout')
+  await page.getByTestId('swap-exercise').click()
+  const items = page.getByTestId('exercise-suggested')
+  await expect(items).toHaveCount(4)
+  await items.first().click()
+  const id = await page.evaluate(() => JSON.parse(localStorage.getItem('gym_state_v1')).active.entries[0].id)
+  expect(id).not.toBe('0025')
+})

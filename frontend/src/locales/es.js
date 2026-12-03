@@ -15,6 +15,7 @@ export default {
   'Off': 'No',
   'Plates': 'Discos',
   'Yours': 'Tuyos',
+  'Similar': 'Parecidos',
   'Your equipment': 'Tu equipamiento',
   'Exercises that need something you don’t have are hidden when picking. Body weight is always there.': 'Los ejercicios que necesitan algo que no tienes se ocultan al elegir. El peso corporal siempre está.',
   'I have everything': 'Tengo de todo',

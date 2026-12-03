@@ -98,3 +98,28 @@ describe('equipment profile', () => {
     expect(GEAR).not.toContain('body weight')
   })
 })
+
+import { suggestAlternatives } from './catalog.js'
+describe('suggestAlternatives', () => {
+  const S0 = { routines: [], workouts: [] }
+  const bench = EXIDX['0025']
+  it('same target muscle, closest movement first, never the exercise itself', () => {
+    const alts = suggestAlternatives(S0, bench)
+    expect(alts).toHaveLength(4)
+    expect(alts.every(a => a.tg === 'pectorals' && a.id !== '0025')).toBe(true)
+    expect(alts[0].n).toMatch(/bench press/)
+  })
+  it('respects the equipment profile and the excluded ids', () => {
+    const S = { ...S0, gear: ['cable'] }
+    const alts = suggestAlternatives(S, bench, ['x'])
+    expect(alts.every(a => ['cable', 'body weight'].includes(a.eq) || a.custom)).toBe(true)
+  })
+  it('the ones you already use come first', () => {
+    const used = EXDB.find(e => e.tg === 'pectorals' && e.id !== '0025' && !/bench press/.test(e.n))
+    const S = { routines: [{ ex: [{ id: used.id }] }], workouts: [] }
+    expect(suggestAlternatives(S, bench)[0].id).toBe(used.id)
+  })
+  it('nothing for an exercise without a target muscle', () => {
+    expect(suggestAlternatives(S0, { id: 'c', n: 'x', custom: true })).toEqual([])
+  })
+})

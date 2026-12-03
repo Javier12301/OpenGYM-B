@@ -7,7 +7,7 @@
 import { wordsOf } from './import-csv.js'
 import { matchesExerciseQuery } from './search.js'
 import { exName } from './i18n.js'
-import { EXDB, equipmentOf } from './exercises.js'
+import { EXDB, equipmentOf, allExercises, isCardio } from './exercises.js'
 
 const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -104,4 +104,27 @@ export function gearOK(S, ex) {
 export function toggleGear(s, eq) {
   const cur = hasGearProfile(s) ? s.gear : GEAR.slice()
   s.gear = cur.includes(eq) ? cur.filter(x => x !== eq) : [...cur, eq]
+}
+
+/* ---------- alternatives ---------- */
+// What could stand in for `ex` when its machine is taken: same target muscle first, then a
+// related one, never equipment you do not have. Among those, the ones you already know (starred
+// or used), then the movement that shares most of its name — "dumbbell bench press" for
+// "barbell bench press" before a push-up, though both train the chest.
+const EQ_WORDS = new Set(EXDB.flatMap(e => wordsOf(e.eq || '')))
+const moveWords = ex => new Set(wordsOf(ex.n).filter(w => !EQ_WORDS.has(w)))
+export function suggestAlternatives(S, ex, exclude = [], n = 4, usage = usageOf(S)) {
+  if (!ex || !ex.tg) return []
+  const skip = new Set([ex.id, ...exclude])
+  const cardio = isCardio(ex)
+  const pool = allExercises(S).filter(c => !skip.has(c.id) && !c.merged && isCardio(c) === cardio && gearOK(S, c))
+  const related = new Set([ex.mg, ...(ex.sm || [])].filter(Boolean))
+  const same = pool.filter(c => c.tg === ex.tg)
+  const near = same.length ? same : pool.filter(c => c.bp === ex.bp && (related.has(c.tg) || (c.sm || []).includes(ex.tg)))
+  const mine = moveWords(ex)
+  const overlap = c => { let k = 0; for (const w of moveWords(c)) if (mine.has(w)) k++; return k }
+  return near
+    .map((c, i) => ({ c, i, known: isFav(S, c.id) || usage[c.id] ? 0 : 1, o: overlap(c) }))
+    .sort((a, b) => a.known - b.known || b.o - a.o || a.i - b.i)
+    .slice(0, n).map(x => x.c)
 }

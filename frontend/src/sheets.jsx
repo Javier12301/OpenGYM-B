@@ -14,7 +14,7 @@ import Icon from './components/Icon.jsx'
 import { Button, Slider, Switch, Segmented, SelectRow, Row, Check, NumberField, Stepper } from './components/ui.jsx'
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import { PLATE_SIZES, sizesFor, loadKindFor, barFor, loadFor, fmtPlate } from './lib/plates.js'
-import { isFav, toggleFav, aliasesOf, setAliases, usageOf, rankExercises, GEAR, hasGearProfile, gearOK, toggleGear } from './lib/catalog.js'
+import { isFav, toggleFav, aliasesOf, setAliases, usageOf, rankExercises, GEAR, hasGearProfile, gearOK, toggleGear, suggestAlternatives } from './lib/catalog.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
 import { parseImport, mergeImport } from './lib/import-csv.js'
@@ -1423,6 +1423,8 @@ function SwapExercise({ entryIdx, close }) {
   const routine = st.routines.find(r => r.id === A.routineId)
   const slot = routine && slotFor(routine, entry.slotKey, planned)
   const saved = alternativesOf(slot).filter(id => id !== entry.id)
+  // A few the catalogue suggests for the planned exercise, beyond the ones saved in the routine.
+  const suggested = suggestAlternatives(st, exOr(planned), [entry.id, ...saved])
 
   const swap = ex => {
     close()
@@ -1473,6 +1475,16 @@ function SwapExercise({ entryIdx, close }) {
           <div className="grow"><div className="tt capitalize">{exName(ex)}</div><div className="ss">{t(ex.tg || ex.bp || '')}</div></div>
           <Icon name="chevronRight" className="chev" />
         </div> })}
+      </div>
+    </>}
+    {suggested.length > 0 && <>
+      <h4 className="sec">{t('Similar')}</h4>
+      <div className="list">
+        {suggested.map(ex => <div key={ex.id} className="item" data-testid="exercise-suggested" onClick={() => swap(ex)}>
+          <Thumb ex={ex} />
+          <div className="grow"><div className="tt capitalize">{exName(ex)}</div><div className="ss capitalize">{t(ex.eq)}</div></div>
+          <Icon name="chevronRight" className="chev" />
+        </div>)}
       </div>
     </>}
     <div style={{ height: 10 }} />
