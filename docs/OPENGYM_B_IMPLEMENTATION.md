@@ -539,7 +539,21 @@ dueño mediante una flag.
 - **Arreglado de paso:** `npm run test:db` no podía cargar `sync-v2-client.test.mjs` desde la Fase 4d
   (`import.meta.glob`/`env` de Vite en Node). Ahora usa `supabase/tests/vite-shim.mjs`.
 
-**Producción (cada paso con OK del dueño):**
+**Producción — aplicada el 2026-12-03 con OK del dueño:**
+- El dueño configuró en el panel: Site URL = sitio de Netlify (antes `http://localhost:3000`, que no se
+  usaba), redirect `https://opengym-consent-5031e3.netlify.app/**` (siguen `opengym://auth/callback`
+  y `http://localhost:5173/**`), OAuth Server activo con path `/oauth/consent` y DCR.
+- Respaldo de `user_state` (2 filas): `backup.user_state_20261203_pre006` (esquema no expuesto por la
+  API) y `_private-fixtures/backup-user_state-20261203-pre006.json`.
+- `006_mcp` aplicada con `apply_migration` (queda en `list_migrations`); `mcp_enabled` solo para el
+  único admin; secreto de 64 caracteres generado en la terminal, en `mcp_config` y como
+  `MCP_WRITE_SECRET` de la función, sin pasar por el chat.
+- `supabase functions deploy mcp` (CLI, `verify_jwt=false` de `config.toml`).
+- Verificado desde afuera: 401 con `resource_metadata`, PRM con el issuer correcto, token basura
+  401; con la clave anónima `mcp_config`, `user_flags` y `mcp_changes` dan 42501 y `user_state` vacío.
+- Falta: el dueño agrega el conector en claude.ai y probamos lectura, creación, edición y undo.
+
+Pasos originales:
 - Verificado en solo lectura (2026-12-03): el `push_state` de producción es idéntico al de 005 (sin comentarios), así que 006 lo reemplaza sin perder lógica. Todavía no hay tablas del MCP.
 1. Respaldo de `user_state`.
 2. Verificar el Site URL y que `opengym://auth/callback` siga en la lista de redirects. Agregar la URL
