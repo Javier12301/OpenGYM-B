@@ -56,7 +56,15 @@ export function usageOf(S) {
 }
 
 /* ---------- ranking ---------- */
-const norm = s => wordsOf(s).join(' ')
+// Normalising a name (accents, plurals, ES/EN) is the costly part of a search, and the same ~2,600
+// names come back on every keystroke: remember each one.
+const normCache = new Map()
+const norm = s => {
+  const k = String(s || '')
+  let v = normCache.get(k)
+  if (v === undefined) { v = wordsOf(k).join(' '); if (normCache.size > 20000) normCache.clear(); normCache.set(k, v) }
+  return v
+}
 // How well `ex` answers the query, lower is better: 0 the name (or one of your names for it) is
 // what you typed, 1 it starts with it, 2 every word is in a name, 3 only elsewhere (muscle,
 // equipment, description).
@@ -79,7 +87,10 @@ export function rankExercises(list, S, query, usage = usageOf(S)) {
   const out = []
   list.forEach((ex, i) => {
     const aliases = aliasesOf(S, ex.id)
-    const hit = matchesExerciseQuery(ex, query) || (q && aliases.some(a => q.split(' ').every(w => norm(a).includes(w))))
+    // Every word must be found in the exercise or in one of your names for it — "gironda cable"
+    // finds the cable pulldown you call "gironda".
+    const hit = matchesExerciseQuery(ex, query) ||
+      (q && aliases.length > 0 && q.split(' ').every(w => aliases.some(a => norm(a).includes(w)) || matchesExerciseQuery(ex, w)))
     if (!hit) return
     const u = usage[ex.id]
     out.push({ ex, i, g: isFav(S, ex.id) ? 0 : u ? 1 : 2, tier: q ? tierOf(ex, q, aliases) : 0, last: u ? u.last : 0, n: u ? u.n : 0 })

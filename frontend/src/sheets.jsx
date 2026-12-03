@@ -15,7 +15,7 @@ import { Button, Slider, Switch, Segmented, SelectRow, Row, Check, NumberField, 
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import { PLATE_SIZES, sizesFor, loadKindFor, barFor, loadFor, fmtPlate } from './lib/plates.js'
 import { isFav, toggleFav, aliasesOf, setAliases, usageOf, rankExercises, GEAR, hasGearProfile, gearOK, toggleGear, suggestAlternatives } from './lib/catalog.js'
-import { duplicateOf, duplicates, mergeExercise } from './lib/exercise-merge.js'
+import { duplicateOf, duplicates, mergeExercise, undoMerge, sameName } from './lib/exercise-merge.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
 import { parseImport, mergeImport } from './lib/import-csv.js'
@@ -399,26 +399,22 @@ function AliasForm({ ex, close }) {
   </>
 }
 const aliasSheet = ex => ui().openSheet(close => <AliasForm ex={ex} close={close} />)
-// Merge a custom exercise into the one it duplicates (lib/exercise-merge.js). Nothing is deleted
-// and the toast can take it back while it is on screen.
-const MERGE_KEYS = ['workouts', 'routines', 'customEx', 'exWeights', 'equipment', 'favEx', 'exAlias', 'exMerged']
+// Merge a custom exercise into the one it duplicates (lib/exercise-merge.js). Nothing is deleted,
+// and the toast's Undo takes back exactly what moved, keeping whatever arrived in between.
 export function mergeFlow(ex, into, after) {
   if (S().active?.entries.some(e => e.id === ex.id)) { toast(t('Finish your current workout first')); return }
   const target = exOr(into)
   confirmSheet({
     title: t('Merge into “{0}”?', exName(target)),
-    message: t('Its workouts and routines move to “{0}”, and “{1}” stays as another name for it.', exName(target), ex.n),
+    message: sameName(ex.n, into) ? t('Its workouts and routines move to “{0}”.', exName(target))
+      : t('Its workouts and routines move to “{0}”, and “{1}” stays as another name for it.', exName(target), ex.n),
     confirmText: t('Merge'),
     onConfirm: () => {
-      const before = {}
-      MERGE_KEYS.forEach(k => { before[k] = S()[k] === undefined ? undefined : JSON.parse(JSON.stringify(S()[k])) })
-      let ok = false
-      update(s => { ok = mergeExercise(s, ex.id, into) })
-      if (!ok) return
+      let rec = false
+      update(s => { rec = mergeExercise(s, ex.id, into) })
+      if (!rec) return
       after && after()
-      ui().toast(t('Merged into {0}', exName(target)), { label: t('Undo'), onClick: () => update(s => {
-        MERGE_KEYS.forEach(k => { if (before[k] === undefined) delete s[k]; else s[k] = before[k] })
-      }) })
+      ui().toast(t('Merged into {0}', exName(target)), { label: t('Undo'), onClick: () => update(s => { undoMerge(s, rec) }) })
     }
   })
 }

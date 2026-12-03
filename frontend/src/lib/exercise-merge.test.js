@@ -38,7 +38,7 @@ describe('duplicateOf', () => {
 describe('mergeExercise', () => {
   it('moves history, routines, weight, star and names; keeps the record, hidden', () => {
     const s = state()
-    expect(mergeExercise(s, 'c1', '0025')).toBe(true)
+    expect(mergeExercise(s, 'c1', '0025')).toBeTruthy()
     expect(s.workouts[0].entries.map(e => e.id)).toEqual(['0025', '0025'])
     expect(s.routines[0].ex[0]).toEqual({ id: '0025', alternatives: ['c2'] })
     expect(s.exWeights).toEqual({ '0025': { w: 80 } })
@@ -97,5 +97,79 @@ describe('sync: a workout logged on another device against the merged exercise',
     expect(r.state.workouts[0].entries[0].id).toBe('0025')
     expect(srv.state.workouts[0].entries[0].id).toBe('0025')
     expect(r.state.exMerged).toEqual({ c1: '0025' })
+  })
+})
+
+import { undoMerge } from './exercise-merge.js'
+describe('Codex review (Fase 4)', () => {
+  const syncOnce = async (local, srv, base) => {
+    const transport = {
+      pull: async () => ({ state: structuredClone(srv.state), rev: srv.rev }),
+      push: async (st, rev) => { if (rev !== srv.rev) return { status: 'conflict', rev: srv.rev, state: structuredClone(srv.state) }; srv.state = structuredClone(st); srv.rev++; srv.pushes++; return { status: 'ok', rev: srv.rev } },
+    }
+    const store = { loadBase: async () => base && structuredClone(base), legacyDirty: async () => false }
+    return runSyncCycle({ local, transport, store, newRequestId: () => 'r' + Math.random() })
+  }
+
+  it('P1: opposite merges on two devices settle on one id and stop pushing', async () => {
+    const st = {
+      lang: 'es', _sid: 's', customEx: [custom('a', 'X uno'), custom('b', 'X dos')], routines: [],
+      workouts: [{ id: 'w1', entries: [{ id: 'a', sets: [] }] }, { id: 'w2', entries: [{ id: 'b', sets: [] }] }],
+      exMerged: { a: 'b', b: 'a' },
+    }
+    const srv = { state: {}, rev: 0, pushes: 0 }
+    let r = await syncOnce(st, srv, null)
+    let base = r.base
+    for (let k = 0; k < 3; k++) { r = await syncOnce({ ...r.state, _sid: 's' }, srv, base); base = r.base }
+    expect(r.state.workouts.map(w => w.entries[0].id)).toEqual(['a', 'a'])
+    expect(r.state.customEx.find(c => c.id === 'a').merged).toBe(undefined)
+    expect(r.state.customEx.find(c => c.id === 'b').merged).toBe('a')
+    expect(srv.pushes).toBe(1)
+  })
+
+  it('P1: undo keeps a workout that arrived after the merge', () => {
+    const s = state()
+    const rec = mergeExercise(s, 'c1', '0025')
+    s.workouts.push({ id: 'w-new', d: '2026-01-05', entries: [{ id: '0025', sets: [] }] })
+    s.routines[0].name = 'edited elsewhere'
+    undoMerge(s, rec)
+    expect(s.workouts.map(w => w.id)).toEqual(['w1', 'w-new'])
+    expect(s.workouts[0].entries.map(e => e.id)).toEqual(['c1', '0025'])
+    expect(s.workouts[1].entries[0].id).toBe('0025')
+    expect(s.routines[0]).toMatchObject({ name: 'edited elsewhere', ex: [{ id: 'c1', alternatives: ['0025', 'c2'] }] })
+    expect(s.exWeights).toEqual({ c1: { w: 80 }, '0025': { w: 70 } })
+    expect(s.favEx).toEqual({ c1: 1 })
+    expect(s.exAlias).toEqual({ c1: ['banca'] })
+    expect(s.exMerged).toBe(undefined)
+    expect(s.customEx[0].merged).toBe(undefined)
+  })
+
+  it('P2: settings written under the old id after the merge move to the target', () => {
+    const s = { customEx: [{ ...custom('a', 'x'), merged: '0025' }], workouts: [], routines: [],
+      exMerged: { a: '0025' }, exWeights: { a: { w: 95 }, '0025': { w: 80 } }, favEx: { a: 1 }, exAlias: { a: ['mi x'] } }
+    const out = applyExerciseMerges(s)
+    expect(out.exWeights).toEqual({ '0025': { w: 95 } })
+    expect(out.favEx).toEqual({ '0025': 1 })
+    expect(out.exAlias).toEqual({ '0025': ['mi x'] })
+    expect(applyExerciseMerges(out)).toBe(out)                        // idempotent
+  })
+
+  it('P2: a custom that lost its merged flag to a concurrent rename is hidden again', () => {
+    const s = { customEx: [custom('a', 'renamed')], workouts: [], routines: [], exMerged: { a: '0025' } }
+    const out = applyExerciseMerges(s)
+    expect(out.customEx[0].merged).toBe('0025')
+    expect(allExercises(out).some(e => e.id === 'a')).toBe(false)
+  })
+})
+
+describe('import after a merge', () => {
+  it('a routine naming the merged custom lands on the target', async () => {
+    const { commitDraft } = await import('./draft.js')
+    const s = state()
+    mergeExercise(s, 'c2', 'c3')
+    const draft = { routines: [{ name: 'R', include: true, ex: [{ id: 'x1' }] }], customEx: [{ id: 'x1', n: 'Mi press raro', bp: 'chest' }] }
+    commitDraft(s, draft)
+    const r = s.routines.find(x => x.name === 'R')
+    expect(r.ex[0].id).toBe('c3')
   })
 })

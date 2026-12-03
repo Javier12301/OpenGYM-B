@@ -21,6 +21,7 @@ export default {
   'Merge into “{0}”?': '¿Unir con “{0}”?',
   'Its workouts and routines move to “{0}”, and “{1}” stays as another name for it.': 'Sus entrenos y rutinas pasan a “{0}”, y “{1}” queda como otro nombre.',
   'Merged into {0}': 'Unido con {0}',
+  'Its workouts and routines move to “{0}”.': 'Sus entrenos y rutinas pasan a “{0}”.',
   'Possible duplicates': 'Posibles duplicados',
   '1 of your exercises looks like a duplicate · Review': '1 ejercicio tuyo parece duplicado · Revisar',
   '{0} of your exercises look like duplicates · Review': '{0} ejercicios tuyos parecen duplicados · Revisar',

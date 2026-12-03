@@ -14,6 +14,7 @@
 
 import { EXIDX, isCardio } from './exercises.js'
 import { matchExercise } from './import-csv.js'
+import { mergedInto } from './exercise-merge.js'
 import { esToEn, guessBodyPart } from './import-es.js'
 import { cleanupSg, hasSetPlan, modeOf } from './history.js'
 import { POLICY_NAME } from './progression.js'
@@ -358,7 +359,7 @@ export function commitDraft(s, draft, dest = { kind: 'library' }) {
   const customFor = name => {
     const n = name.toLowerCase()
     const same = s.customEx.find(c => (c.n || '').toLowerCase() === n)
-    if (same) return same.id
+    if (same) return mergedInto(s, same.id)
     const id = 'c' + uid()
     // Same shape the custom-exercise editor writes — `tg`/`eq` present so every reader,
     // the exercise search included, can treat it like any other record.
@@ -376,7 +377,7 @@ export function commitDraft(s, draft, dest = { kind: 'library' }) {
   const exIdMap = {}
   ;(draft.customEx || []).filter(c => used.has(c.id)).forEach(c => {
     const same = s.customEx.find(x => (x.n || '').toLowerCase() === (c.n || '').toLowerCase() && x.bp === c.bp)
-    if (same) { exIdMap[c.id] = same.id; return }
+    if (same) { exIdMap[c.id] = mergedInto(s, same.id); return }
     const nid = uid()
     exIdMap[c.id] = nid
     s.customEx.push({ id: nid, n: c.n, bp: c.bp, tg: '', eq: 'custom', custom: true, ...(c.desc ? { desc: c.desc } : {}) })

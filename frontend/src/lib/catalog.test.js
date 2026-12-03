@@ -123,3 +123,17 @@ describe('suggestAlternatives', () => {
     expect(suggestAlternatives(S0, { id: 'c', n: 'x', custom: true })).toEqual([])
   })
 })
+
+describe('Codex review (Fase 4): search', () => {
+  it('a query mixing your name and the real one finds it', () => {
+    const S = { exAlias: { '2330': ['gironda'] }, routines: [], workouts: [] }
+    expect(rankExercises(EXDB, S, 'gironda cable').map(e => e.id)).toContain('2330')
+  })
+  it('ranking the whole catalogue per keystroke stays fast once warm', () => {
+    const S = { routines: [], workouts: [] }
+    rankExercises(EXDB, S, 'p')
+    const t0 = performance.now()
+    for (let i = 0; i < 5; i++) rankExercises(EXDB, S, 'p')
+    expect((performance.now() - t0) / 5).toBeLessThan(40)
+  })
+})
