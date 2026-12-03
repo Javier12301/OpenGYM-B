@@ -24,7 +24,9 @@ export function registerCustom(list) {
   ;(list || []).forEach(e => { EXIDX[e.id] = e })
 }
 // Full searchable catalogue — customs first so your own exercises are easy to find.
-export const allExercises = st => [...(st.customEx || []), ...EXDB]
+// A custom exercise merged into another (lib/exercise-merge.js) stays in EXIDX, so anything
+// still naming it resolves, but no list offers it again.
+export const allExercises = st => [...(st.customEx || []).filter(e => !e.merged), ...EXDB]
 
 // Media normally sits next to the app (img/ and gif/, mounted into the web container).
 // A build can point them somewhere else — the demo build pulls them off a CDN instead of

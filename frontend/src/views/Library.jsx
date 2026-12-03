@@ -6,7 +6,8 @@ import { rankExercises, gearOK } from '../lib/catalog.js'
 import { fmtNum } from '../lib/format.js'
 import { t, exName } from '../lib/i18n.js'
 import { Thumb } from '../components/Media.jsx'
-import { exerciseDetailSheet, addToRoutineSheet, customExSheet } from '../sheets.jsx'
+import { exerciseDetailSheet, addToRoutineSheet, customExSheet, duplicatesSheet } from '../sheets.jsx'
+import { duplicates } from '../lib/exercise-merge.js'
 import Icon from '../components/Icon.jsx'
 import { Button } from '../components/ui.jsx'
 
@@ -37,6 +38,8 @@ export default function Library() {
       <button className={'chip nocap' + (!eqOn ? ' on' : '')} onClick={() => { setEq(''); setShown(40) }}>{t('Any equipment')}</button>
       {eqOpts.map(x => <button key={x} className={'chip' + (eqOn === x ? ' on' : '')} onClick={() => { setEq(x); setShown(40) }}>{t(x)}</button>)}
     </div>}
+    {(n => n > 0 && <button className="gearmore" style={{ marginTop: 0, marginBottom: 6 }} data-testid="dup-review" onClick={duplicatesSheet}>
+      {n === 1 ? t('1 of your exercises looks like a duplicate · Review') : t('{0} of your exercises look like duplicates · Review', n)}</button>)(duplicates(S).length)}
     <div className="list">
       <div className="item" onClick={() => customExSheet(null, ex => exerciseDetailSheet(ex), q.trim())}>
         <div className="thumb thumb-x"><Icon name="pencil" /></div>

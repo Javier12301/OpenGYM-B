@@ -15,6 +15,7 @@
 // base with another sid is ignored and the cycle merges without one (nothing is deleted).
 // A record the user deletes, even the last one, keeps the sid and so is a real deletion.
 import { merge3, adoptUnion, syncable, canon } from './sync-merge.js'
+import { applyExerciseMerges } from './exercise-merge.js'
 
 export const MAX_PUSH_ATTEMPTS = 3
 const isEmpty = s => !s || Object.keys(syncable(s)).length === 0
@@ -29,7 +30,14 @@ function withoutPristinePlan(local, remote) {
   return out
 }
 
+// Exercise merges recorded on either side (S.exMerged) are applied to the merged result, so a
+// workout logged against a merged exercise on a device that had not heard of the merge yet
+// lands on the exercise it was merged into (lib/exercise-merge.js).
 async function target(base, local, remote, store) {
+  const r = await mergedTarget(base, local, remote, store)
+  return { ...r, state: applyExerciseMerges(r.state) }
+}
+async function mergedTarget(base, local, remote, store) {
   if (base) return merge3(base.state, local, remote.state)
   // No common ancestor for this copy of the data.
   if (isEmpty(remote.state)) return { state: syncable(local), conflicts: [] }
@@ -87,5 +95,6 @@ export async function runSyncCycle({ local, transport, store, newRequestId }) {
 export function rebaseEdits(snapshot, current, result) {
   const cur = syncable(current)
   if (canon(cur) === canon(syncable(snapshot))) return { state: result, conflicts: [] }
-  return merge3(snapshot, cur, result)
+  const r = merge3(snapshot, cur, result)
+  return { ...r, state: applyExerciseMerges(r.state) }
 }

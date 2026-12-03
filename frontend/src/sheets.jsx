@@ -15,6 +15,7 @@ import { Button, Slider, Switch, Segmented, SelectRow, Row, Check, NumberField, 
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import { PLATE_SIZES, sizesFor, loadKindFor, barFor, loadFor, fmtPlate } from './lib/plates.js'
 import { isFav, toggleFav, aliasesOf, setAliases, usageOf, rankExercises, GEAR, hasGearProfile, gearOK, toggleGear, suggestAlternatives } from './lib/catalog.js'
+import { duplicateOf, duplicates, mergeExercise } from './lib/exercise-merge.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
 import { parseImport, mergeImport } from './lib/import-csv.js'
@@ -365,6 +366,10 @@ function ExerciseDetail({ ex, close }) {
       <span className="tag"><Icon name="dumbbell" />{t(ex.eq)}</span>
       {(ex.sm || []).slice(0, 3).map((s, i) => <span key={i} className="tag">{t(s)}</span>)}
     </div>
+    {ex.custom && !ex.merged && (dup => dup && <div className="dupline" data-testid="dup-line">
+      <span>{t('Looks like {0}', exName(exOr(dup)))}</span>
+      <button className="link" data-testid="dup-merge" onClick={() => mergeFlow(ex, dup, close)}>{t('Merge')}</button>
+    </div>)(duplicateOf(st, ex))}
     {/* Your own names for it — the gym's, a coach's — found by search like the real one. */}
     <button className="aliasline" data-testid="alias-edit" onClick={() => aliasSheet(ex)}>
       {aliases.length ? <>{t('Also:')} {aliases.join(', ')}</> : t('Add another name')}
@@ -394,6 +399,44 @@ function AliasForm({ ex, close }) {
   </>
 }
 const aliasSheet = ex => ui().openSheet(close => <AliasForm ex={ex} close={close} />)
+// Merge a custom exercise into the one it duplicates (lib/exercise-merge.js). Nothing is deleted
+// and the toast can take it back while it is on screen.
+const MERGE_KEYS = ['workouts', 'routines', 'customEx', 'exWeights', 'equipment', 'favEx', 'exAlias', 'exMerged']
+export function mergeFlow(ex, into, after) {
+  if (S().active?.entries.some(e => e.id === ex.id)) { toast(t('Finish your current workout first')); return }
+  const target = exOr(into)
+  confirmSheet({
+    title: t('Merge into “{0}”?', exName(target)),
+    message: t('Its workouts and routines move to “{0}”, and “{1}” stays as another name for it.', exName(target), ex.n),
+    confirmText: t('Merge'),
+    onConfirm: () => {
+      const before = {}
+      MERGE_KEYS.forEach(k => { before[k] = S()[k] === undefined ? undefined : JSON.parse(JSON.stringify(S()[k])) })
+      let ok = false
+      update(s => { ok = mergeExercise(s, ex.id, into) })
+      if (!ok) return
+      after && after()
+      ui().toast(t('Merged into {0}', exName(target)), { label: t('Undo'), onClick: () => update(s => {
+        MERGE_KEYS.forEach(k => { if (before[k] === undefined) delete s[k]; else s[k] = before[k] })
+      }) })
+    }
+  })
+}
+function Duplicates({ close }) {
+  const st = useStore(s => s.S)
+  const list = duplicates(st)
+  useEffect(() => { if (!list.length) close() }, [list.length])
+  return <>
+    <h3>{t('Possible duplicates')}</h3>
+    <div className="list">
+      {list.map(d => { const ex = exOr(d.id), into = exOr(d.into); return <div key={d.id} className="item" data-testid="dup-item">
+        <div className="grow"><div className="tt">{exName(ex)}</div><div className="ss capitalize">→ {exName(into)}</div></div>
+        <Button size="sm" variant="tinted" onClick={() => mergeFlow(ex, d.into)}>{t('Merge')}</Button>
+      </div> })}
+    </div>
+  </>
+}
+export const duplicatesSheet = () => ui().openSheet(close => <Duplicates close={close} />)
 export const exerciseDetailSheet = ex => ui().openSheet(close => <ExerciseDetail ex={ex} close={close} />)
 
 /* ============================ add to routine ============================ */

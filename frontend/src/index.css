@@ -534,6 +534,8 @@ h4.sec{
   width:36px;height:28px;line-height:1}
 .gearmore{display:block;width:100%;margin-top:12px;background:none;border:0;padding:8px 0;
   color:var(--label-2);font:inherit;font-size:14px;text-align:center}
+.dupline{display:flex;align-items:center;gap:8px;padding:2px 0 6px;color:var(--orange);font-size:14px}
+.dupline .link{background:none;border:0;padding:4px 0;color:var(--acc);font:inherit;font-weight:600}
 .aliasline{display:block;background:none;border:0;padding:2px 0 8px;text-align:left;
   color:var(--label-2);font:inherit;font-size:14px}
 .iconbtn.on{color:var(--yellow)}

@@ -78,3 +78,29 @@ test('change exercise suggests similar ones and swaps to one in a tap', async ({
   const id = await page.evaluate(() => JSON.parse(localStorage.getItem('gym_state_v1')).active.entries[0].id)
   expect(id).not.toBe('0025')
 })
+
+test('a duplicate custom exercise is flagged and merged without losing its history', async ({ seeded: page }) => {
+  await page.evaluate(() => {
+    const S = JSON.parse(localStorage.getItem('gym_state_v1'))
+    S.customEx = [...(S.customEx || []), { id: 'cdup', n: 'Bench Press (Barbell)', bp: 'chest', tg: '', eq: 'custom', custom: true }]
+    S.workouts.push({ id: 'wdup', d: '2026-11-20', start: Date.parse('2026-11-20T10:00:00'), name: 'X', entries: [{ id: 'cdup', sets: [{ w: 80, r: 5, done: true }] }] })
+    S._ts = Date.now()
+    localStorage.setItem('gym_state_v1', JSON.stringify(S))
+  })
+  await page.reload()
+  await page.goto('/#/library')
+  await page.getByTestId('dup-review').click()
+  await expect(page.getByTestId('dup-item')).toHaveCount(1)
+  await page.getByTestId('dup-item').getByRole('button').click()
+  await page.getByRole('button', { name: /^(Unir|Merge)$/ }).last().click()
+  const S = await page.evaluate(() => JSON.parse(localStorage.getItem('gym_state_v1')))
+  expect(S.workouts.find(w => w.id === 'wdup').entries[0].id).toBe('0025')
+  expect(S.customEx.find(c => c.id === 'cdup').merged).toBe('0025')
+  expect(S.exMerged).toEqual({ cdup: '0025' })
+  await expect(page.getByTestId('dup-review')).toHaveCount(0)
+  // undo puts it back
+  await page.getByRole('button', { name: /Deshacer|Undo/ }).click()
+  const back = await page.evaluate(() => JSON.parse(localStorage.getItem('gym_state_v1')))
+  expect(back.workouts.find(w => w.id === 'wdup').entries[0].id).toBe('cdup')
+  expect(back.exMerged).toBe(undefined)
+})
