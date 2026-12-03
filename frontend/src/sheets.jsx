@@ -540,7 +540,7 @@ function Gear() {
   return <>
     <h3>{t('Your equipment')}</h3>
     <div className="muted small" style={{ marginBottom: 12 }}>{t('Exercises that need something you don’t have are hidden when picking. Body weight is always there.')}</div>
-    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+    <div className="row gearchips" style={{ gap: 6, flexWrap: 'wrap' }}>
       {GEAR.map(eq => <button key={eq} className={'chip' + (on(eq) ? ' on' : '')} aria-pressed={on(eq)} data-testid={'gear-' + eq}
         onClick={() => update(s => { toggleGear(s, eq) })}>{t(eq)}</button>)}
     </div>
