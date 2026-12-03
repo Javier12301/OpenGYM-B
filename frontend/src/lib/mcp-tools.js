@@ -122,25 +122,34 @@ const targetOut = t => {
   return Object.keys(o).length ? o : null
 }
 
-export function listWorkouts(S, { from, to, limit = 20, offset = 0 } = {}) {
+export function listWorkouts(S, { from, to, limit = 20, offset = 0, routineId, exercise, fields } = {}) {
   if (from && to && from > to) throw new ToolError('bad_range', `"from" (${clip(from, 10)}) is after "to" (${clip(to, 10)}).`)
   const n = Math.min(Math.max(1, limit | 0), LIMITS.workoutsPerPage)
+  const exId = exercise ? resolveExercise(S, exercise) : null
+  if (exercise && !exId) throw new ToolError('unknown_exercise', `No exercise matches "${clip(exercise)}".`, { suggestions: searchExercises(S, { query: exercise, limit: 5 }).results })
   const all = (S.workouts || [])
     .filter(w => (!from || w.d >= from) && (!to || w.d <= to))
+    .filter(w => !routineId || w.routineId === routineId)
+    .filter(w => !exId || (w.entries || []).some(e => e.id === exId))
     .sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : (b.start || 0) - (a.start || 0)))
   const page = all.slice(Math.max(0, offset | 0), Math.max(0, offset | 0) + n)
   return {
     unit: S.unit || 'kg',
     total: all.length,
     offset: Math.max(0, offset | 0),
-    workouts: page.map(w => ({
+    workouts: page.map(w => fields === 'summary' ? {
+      id: w.id, date: w.d, routine: w.name || routineName(S, w.routineId) || null, routineId: w.routineId || null,
+      minutes: w.start && w.end ? Math.round((w.end - w.start) / 60000) : null,
+      volume: w.vol != null ? Math.round(w.vol) : null,
+      exercises: (w.entries || []).length
+    } : ({
       id: w.id,
       date: w.d,
       routine: w.name || routineName(S, w.routineId) || null,
       routineId: w.routineId || null,
       minutes: w.start && w.end ? Math.round((w.end - w.start) / 60000) : null,
       volume: w.vol != null ? Math.round(w.vol) : null,
-      exercises: (w.entries || []).map(e => ({
+      exercises: (w.entries || []).filter(e => !exId || e.id === exId).map(e => ({
         id: e.id,
         name: exName(e.id),
         sets: (e.sets || []).filter(s => s.done).map(setOut),
@@ -310,7 +319,13 @@ export function searchExercises(S, { query, limit = 10 } = {}) {
 }
 
 /** The format the write tools take, with the curated catalogue - the app's own AI prompt. */
-export const routineFormat = S => llmPrompt(S.unit || 'kg')
+export function routineFormat(S, { catalogue = true } = {}) {
+  const full = llmPrompt(S.unit || 'kg')
+  if (catalogue) return full
+  const cut = full.indexOf('CATALOGUE (english')
+  return (cut > 0 ? full.slice(0, cut) : full).trimEnd() +
+    '\n\nEXERCISE NAMES\nUse search_exercises to find exact names; get_routine_format with catalogue=true lists ~150 common ones.\n'
+}
 
 /* --------------------------------- writes -------------------------------- */
 
@@ -417,6 +432,7 @@ export function updateRoutine(S, { id, routine: input, version } = {}) {
  */
 export function undoChange(S, change) {
   if (!change || !change.after) throw new ToolError('unknown_change', 'No such change.')
+  if (change.tool === 'set_routines') return undoSet(S, change)
   const routines = S.routines || []
   // Re-adding what an undo removed: only if none of it exists again (ids are never reused).
   if (change.tool === 'remove_routines') {
@@ -469,4 +485,236 @@ export function undoChange(S, change) {
     }
   }
   throw new ToolError('unknown_change', 'This change cannot be undone.')
+}
+
+/* ------------------------- connector v2: summaries ------------------------- */
+
+const MAX_SUMMARY_DAYS = 26 * 7
+const mondayOf = d => {
+  const t = new Date(d + 'T12:00:00Z')
+  t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7))
+  return t.toISOString().slice(0, 10)
+}
+
+/**
+ * Working sets and volume per target muscle, per week (Monday-based), over at most 26 weeks.
+ * Working = completed and not a warm-up (the app's own rule). Volume = weight x reps as logged;
+ * dumbbell weights are per dumbbell. Timed and cardio sets count as sets, with no volume.
+ */
+export function trainingSummary(S, { from, to } = {}) {
+  if (!from || !to) throw new ToolError('bad_range', 'Give both "from" and "to" (YYYY-MM-DD).')
+  if (from > to) throw new ToolError('bad_range', `"from" (${clip(from, 10)}) is after "to" (${clip(to, 10)}).`)
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 > MAX_SUMMARY_DAYS) throw new ToolError('bad_range', 'At most 26 weeks per call.')
+  const weeks = {}
+  ;(S.workouts || []).filter(w => w.d >= from && w.d <= to).forEach(w => {
+    const k = mondayOf(w.d)
+    const wk = weeks[k] ??= { week: k, workouts: 0, muscles: {} }
+    wk.workouts++
+    ;(w.entries || []).forEach(e => {
+      const ex = EXIDX[e.id] || {}
+      const m = ex.tg || ex.bp || 'other'
+      const sets = (e.sets || []).filter(x => x.done && countsForProgress(x))
+      if (!sets.length) return
+      const mm = wk.muscles[m] ??= { sets: 0, volume: 0 }
+      mm.sets += sets.length
+      if (ex.bp !== 'cardio') mm.volume += sets.reduce((a, x) => a + (x.w || 0) * (x.r || 0), 0)
+    })
+  })
+  const list = Object.values(weeks).sort((a, b) => (a.week < b.week ? -1 : 1))
+  list.forEach(wk => Object.values(wk.muscles).forEach(m => { m.volume = Math.round(m.volume * 10) / 10 }))
+  return { unit: S.unit || 'kg', from, to, weeks: list }
+}
+
+/* ------------------------- connector v2: patch_routine ------------------------- */
+
+const PATCH_OPS = ['update_exercise', 'replace_exercise', 'add_exercise', 'remove_exercise', 'move_exercise', 'rename']
+export const MAX_PATCH_OPS = 20
+
+/**
+ * Small edits to one routine without resending it: the ops are applied, in order, to the
+ * document get_routine would return, and the result goes through updateRoutine — same version
+ * check, name resolution, limits and change record as a full update.
+ */
+export function patchRoutine(S, { id, version, ops } = {}) {
+  const target = (S.routines || []).find(r => r.id === id)
+  if (!target) throw new ToolError('unknown_routine', `No routine with id "${clip(id)}". Call list_routines for the ids.`)
+  if (version !== routineVersion(S, target)) {
+    throw new ToolError('stale', 'This routine changed since get_routine (or no version was sent). Call get_routine again and rebuild the ops on what it returns.')
+  }
+  if (!Array.isArray(ops) || !ops.length || ops.length > MAX_PATCH_OPS) throw new ToolError('bad_op', `Send 1 to ${MAX_PATCH_OPS} ops.`)
+  const doc = routineToLlm(target, S.unit || 'kg')
+  const r = doc.routines[0]
+  const list = r.exercises
+  const where = (op, i) => {
+    let at = -1
+    if (Number.isInteger(op.index)) at = op.index
+    else if (op.exercise != null && typeof op.exercise !== 'object') {
+      const q = String(op.exercise).toLowerCase()
+      at = list.findIndex(e => String(e.name).toLowerCase() === q)
+      if (at < 0) {
+        const want = resolveExercise(S, op.exercise)
+        at = want ? list.findIndex(e => resolveExercise(S, e.name) === want) : -1
+      }
+    }
+    if (at < 0 || at >= list.length) throw new ToolError('bad_op', `Op ${i + 1} (${op.op}): no exercise at that index/name. The routine has ${list.length} exercises, index 0 to ${list.length - 1}, as get_routine lists them.`)
+    return at
+  }
+  ops.forEach((op, i) => {
+    if (!op || !PATCH_OPS.includes(op.op)) throw new ToolError('bad_op', `Op ${i + 1}: "op" must be one of ${PATCH_OPS.join(', ')}.`)
+    if (op.op === 'rename') {
+      if (!op.name || typeof op.name !== 'string') throw new ToolError('bad_op', `Op ${i + 1}: rename needs "name".`)
+      r.name = clip(op.name)
+    } else if (op.op === 'update_exercise') {
+      const at = where(op, i)
+      if (!op.set || typeof op.set !== 'object') throw new ToolError('bad_op', `Op ${i + 1}: update_exercise needs "set": { field: value }.`)
+      const { name, ...fields } = op.set
+      list[at] = { ...list[at], ...fields }
+    } else if (op.op === 'replace_exercise') {
+      const at = where(op, i)
+      if (!op.with || typeof op.with !== 'string') throw new ToolError('bad_op', `Op ${i + 1}: replace_exercise needs "with": an exercise name.`)
+      const { name, alternatives, ...keep } = list[at]
+      list[at] = { name: clip(op.with), ...keep, ...(op.set && typeof op.set === 'object' ? op.set : {}) }
+    } else if (op.op === 'add_exercise') {
+      if (!op.exercise || typeof op.exercise !== 'object' || !op.exercise.name) throw new ToolError('bad_op', `Op ${i + 1}: add_exercise needs "exercise": { name, sets, ... }.`)
+      const pos = Number.isInteger(op.position) ? Math.min(Math.max(0, op.position), list.length) : list.length
+      list.splice(pos, 0, { ...op.exercise })
+    } else if (op.op === 'remove_exercise') {
+      list.splice(where(op, i), 1)
+    } else if (op.op === 'move_exercise') {
+      const at = where(op, i)
+      if (!Number.isInteger(op.to)) throw new ToolError('bad_op', `Op ${i + 1}: move_exercise needs "to": the new index.`)
+      const [x] = list.splice(at, 1)
+      list.splice(Math.min(Math.max(0, op.to), list.length), 0, x)
+    }
+  })
+  if (list.length > LIMITS.exercisesPerRoutine) throw new ToolError('too_large', `At most ${LIMITS.exercisesPerRoutine} exercises per routine.`)
+  // An explicit list: draftFromEdit reads a missing "exercises" as "keep them all".
+  r.exercises = list
+  const out = updateRoutine(S, { id, routine: doc, version })
+  return { ...out, change: out.change ? { ...out.change, tool: 'update_routine', via: 'patch_routine' } : null }
+}
+
+/* ------------------- connector v2: whole-set changes (revert, delete) ------------------- */
+
+const pickById = (arr, id) => { const x = (arr || []).find(r => r.id === id); return x ? structuredClone(x) : null }
+const posOf = (arr, ids) => Object.fromEntries(ids.map(id => [id, (arr || []).findIndex(x => x.id === id)]).filter(([, i]) => i >= 0))
+const stateOf = (S, routineIds, planIds) => ({
+  routines: Object.fromEntries(routineIds.map(id => [id, pickById(S.routines, id)])),
+  plans: Object.fromEntries(planIds.map(id => [id, pickById(S.plans, id)])),
+  // Where each one sat, so something removed and put back returns to its place in the list.
+  at: { routines: posOf(S.routines, routineIds), plans: posOf(S.plans, planIds) }
+})
+// Put each listed routine/plan in the state as `snap` has it: in place, re-added at the end, or removed.
+function applySnap(S, snap) {
+  const put = (arr, map, pos = {}) => {
+    let out = (arr || []).slice()
+    Object.entries(map).filter(([, obj]) => !obj).forEach(([id]) => { out = out.filter(x => x.id !== id) })
+    Object.entries(map).filter(([, obj]) => obj)
+      .sort(([a], [b]) => (pos[a] ?? 1e9) - (pos[b] ?? 1e9))
+      .forEach(([id, obj]) => {
+        const at = out.findIndex(x => x.id === id)
+        if (at >= 0) out[at] = structuredClone(obj)
+        else out.splice(Math.min(pos[id] ?? out.length, out.length), 0, structuredClone(obj))
+      })
+    return out
+  }
+  const at = snap.at || {}
+  S.routines = put(S.routines, snap.routines, at.routines)
+  S.plans = put(S.plans, snap.plans, at.plans)
+}
+const sameAs = (S, snap) =>
+  Object.entries(snap.routines).every(([id, o]) => canon(pickById(S.routines, id)) === canon(o)) &&
+  Object.entries(snap.plans).every(([id, o]) => canon(pickById(S.plans, id)) === canon(o))
+const setChange = (label, before, after, extra = {}) => ({
+  tool: 'set_routines', label, routineIds: Object.keys(before.routines), planIds: Object.keys(before.plans), before, after, ...extra
+})
+
+/** Routine names a recorded change is about, whatever its kind (for list_recent_changes). */
+export function changeNames(change) {
+  if (!change) return []
+  const names = new Set()
+  const add = x => { if (x && x.name) names.add(x.name) }
+  ;['after', 'before'].forEach(k => {
+    const side = change[k] || {}
+    if (Array.isArray(side.routines)) side.routines.forEach(add)
+    else if (side.routines) Object.values(side.routines).forEach(add)
+  })
+  return [...names]
+}
+
+// Undo of a whole-set change: only if every routine/plan it touched is still exactly as it left it.
+function undoSet(S, change) {
+  if (!sameAs(S, change.after)) {
+    throw new ToolError('changed_since', 'Something this change touched was edited afterwards, so it is not undone automatically.', { routines: changeNames(change) })
+  }
+  applySnap(S, change.before)
+  return {
+    state: S,
+    change: setChange('undo', change.after, change.before),
+    summary: { restored: changeNames(change) }
+  }
+}
+
+/**
+ * Revert every connector change since a point, newest first, as ONE new change (itself undoable).
+ * `changes` = [{ id, change }] newest first, as the log has them (undos and reverts included: in
+ * order, an undo is redone and its original undone, which nets out). A change whose routine was
+ * edited outside the connector since is skipped and reported, never forced.
+ */
+export function revertChanges(S, { changes } = {}) {
+  if (!Array.isArray(changes) || !changes.length) throw new ToolError('nothing_to_revert', 'No connector changes since that point.')
+  const routineIds = new Set()
+  const planIds = new Set()
+  changes.forEach(({ change }) => {
+    ;(change.routineIds || []).forEach(id => routineIds.add(id))
+    if (change.planId) planIds.add(change.planId)
+    ;(change.planIds || []).forEach(id => planIds.add(id))
+    ;['before', 'after'].forEach(k => {
+      const side = change[k] || {}
+      if (Array.isArray(side.routines)) side.routines.forEach(r => r && routineIds.add(r.id))
+      if (side.plan && side.plan.id) planIds.add(side.plan.id)
+    })
+  })
+  const before = stateOf(S, [...routineIds], [...planIds])
+  const reverted = []
+  const skipped = []
+  for (const { id, change } of changes) {
+    const trial = structuredClone(S)
+    try {
+      const out = undoChange(trial, change)
+      S.routines = out.state.routines
+      S.plans = out.state.plans
+      reverted.push(id)
+    } catch (e) {
+      if (!(e instanceof ToolError)) throw e
+      skipped.push({ change_id: id, reason: e.code, routines: changeNames(change) })
+    }
+  }
+  const after = stateOf(S, [...routineIds], [...planIds])
+  return {
+    state: S,
+    change: reverted.length ? setChange('revert', before, after, { reverts: reverted }) : null,
+    summary: { reverted, skipped, routines: changeNames({ before, after }) }
+  }
+}
+
+/**
+ * Delete one routine the connector created, never trained, not in the active plan and not
+ * scheduled by the user anywhere else. Its days in the connector's (inactive) plan are cleared.
+ */
+export function deleteRoutine(S, { id, createdIds = [] } = {}) {
+  const r = (S.routines || []).find(x => x.id === id)
+  if (!r) throw new ToolError('unknown_routine', `No routine with id "${clip(id)}". Call list_routines for the ids.`)
+  if (!createdIds.includes(id)) throw new ToolError('not_created_here', 'Only routines this connector created can be deleted here. The user can delete others in the app.')
+  const active = activePlan(S)
+  const plans = (S.plans || []).filter(p => Object.values(p.week || {}).includes(id))
+  if ((S.workouts || []).some(w => w.routineId === id) || (S.active && S.active.routineId === id) ||
+      Object.values(S.dayPlan || {}).includes(id) || plans.some(p => active && p.id === active.id)) {
+    throw new ToolError('in_use', 'This routine has workouts logged or is in the active plan, so it is kept.')
+  }
+  const before = stateOf(S, [id], plans.map(p => p.id))
+  S.routines = S.routines.filter(x => x.id !== id)
+  plans.forEach(p => { p.week = Object.fromEntries(Object.entries(p.week).filter(([, v]) => v !== id)) })
+  const after = stateOf(S, [id], plans.map(p => p.id))
+  return { state: S, change: setChange('delete_routine', before, after), summary: { deleted: r.name } }
 }

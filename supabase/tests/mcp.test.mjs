@@ -387,3 +387,58 @@ test('replaying an applied MCP write after a new workout still answers ok', asyn
   assert.equal(again.body.status, 'ok', JSON.stringify(again.body))
   assert.equal(again.body.replayed, true)
 })
+
+test('v2: patch_routine, delete_routine, revert_changes (dry run first) and the summary, end to end', async () => {
+  const { u, S, token } = await setup('v2')
+  const id = S.routines[0].id
+  const original = (await serverState(u)).state_json
+
+  // patch: one field of one exercise
+  const g = await call(token, 'get_routine', { id })
+  const p = await call(token, 'patch_routine', { id, version: g.data.version, ops: [{ op: 'update_exercise', index: 0, set: { sets: 6 } }] })
+  assert.equal(p.data.saved, true, JSON.stringify(p.data))
+  assert.equal((await serverState(u)).state_json.routines.find(r => r.id === id).ex[0].sets, 6)
+  const stale = await call(token, 'patch_routine', { id, version: g.data.version, ops: [{ op: 'rename', name: 'x' }] })
+  assert.equal(stale.data.error, 'stale')
+
+  // create, then delete one of them; a user-made routine cannot be deleted here
+  const c = await call(token, 'create_routines', { plan_name: 'IA', routines: { opengym_routine: 1, unit: 'kg', routines: [
+    { name: 'Torso IA', days: [1], exercises: [{ name: 'barbell bench press', sets: 3, reps: 8, weight: 60 }] },
+    { name: 'Pierna IA', days: [3], exercises: [{ name: 'barbell full squat', sets: 3, reps: 8, weight: 80 }] }] } })
+  assert.equal(c.data.saved, true, JSON.stringify(c.data))
+  assert.equal((await call(token, 'delete_routine', { id })).data.error, 'not_created_here')
+  const torso = (await serverState(u)).state_json.routines.find(r => r.name === 'Torso IA')
+  const d = await call(token, 'delete_routine', { id: torso.id })
+  assert.equal(d.data.saved, true, JSON.stringify(d.data))
+  assert.ok(!(await serverState(u)).state_json.routines.some(r => r.id === torso.id))
+
+  // revert everything since the patch: dry run changes nothing, then the real one restores it all
+  const dry = await call(token, 'revert_changes', { since_change_id: p.data.change_id })
+  assert.equal(dry.data.dry_run, true)
+  assert.equal(dry.data.reverted.length, 3, JSON.stringify(dry.data))
+  assert.ok(!(await serverState(u)).state_json.routines.some(r => r.id === torso.id))
+  const rv = await call(token, 'revert_changes', { since_change_id: p.data.change_id, dry_run: false })
+  assert.equal(rv.data.saved, true, JSON.stringify(rv.data))
+  const after = (await serverState(u)).state_json
+  assert.equal(JSON.stringify(after.routines), JSON.stringify(original.routines))
+  assert.equal(JSON.stringify(after.plans), JSON.stringify(original.plans))
+  assert.equal(after.workouts.length, original.workouts.length)
+  const recent = (await call(token, 'list_recent_changes')).data.changes
+  assert.ok(recent.filter(x => x.change_id !== rv.data.change_id).every(x => x.undone), JSON.stringify(recent))
+  assert.equal((await call(token, 'undo_change', { change_id: p.data.change_id })).data.error, 'already_undone')
+
+  // and the revert itself can be undone
+  const un = await call(token, 'undo_change', { change_id: rv.data.change_id })
+  assert.equal(un.data.saved, true, JSON.stringify(un.data))
+  assert.equal((await serverState(u)).state_json.routines.find(r => r.id === id).ex[0].sets, 6)
+
+  // reads: filters, summary
+  const w = S.workouts[0]
+  const f = await call(token, 'list_workouts', { routineId: w.routineId, fields: 'summary', limit: 50 })
+  assert.ok(f.data.workouts.length > 0 && f.data.workouts.every(x => x.routineId === w.routineId && typeof x.exercises === 'number'))
+  const dates = S.workouts.map(x => x.d).sort()
+  const sum = await call(token, 'get_training_summary', { from: dates[0], to: dates[0] })
+  assert.ok(sum.data.weeks.length === 1 && sum.data.weeks[0].workouts >= 1, JSON.stringify(sum.data))
+  const fmt = await call(token, 'get_routine_format', { catalogue: false })
+  assert.ok(!fmt.data.format.includes('CATALOGUE (english'))
+})

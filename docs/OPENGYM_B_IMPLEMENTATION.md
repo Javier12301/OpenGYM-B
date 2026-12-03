@@ -603,9 +603,25 @@ arreglados (test primero):
 - Además: `list_workouts` rechaza `from > to` (`bad_range`) y trae `routineId` y el `target` de cada
   ejercicio. `get_overview.activePlan.weekIds` da los ids. Un undo devuelve su propio `change_id`
   y se puede deshacer (deshacer el undo de una creación vuelve a agregar las rutinas).
-- Pendiente (diseño, a decidir con el dueño): `patch_routine` con operaciones, snapshots por
-  sesión con restore en `dry_run`, `get_training_summary` por músculo, filtros en
-  `list_workouts`, `get_routine_format` liviano y aclarar si el peso de mancuerna es por mano.
+**Conector v2 (2026-12-03, pedido del dueño después de la prueba):**
+- `patch_routine(id, version, ops)`: `update_exercise`, `replace_exercise`, `add_exercise`,
+  `remove_exercise`, `move_exercise`, `rename`. Aplica las ops sobre el documento de
+  `get_routine` y pasa por `updateRoutine` (misma verificación de versión, nombres, límites y
+  registro). Con datos reales, cambiar un campo deja intactos los demás ejercicios.
+- `delete_routine(id)`: solo rutinas que creó el conector (según `mcp_changes`), nunca entrenadas
+  ni del plan activo. Se puede deshacer y la rutina vuelve a su lugar.
+- `revert_changes(since_change_id, dry_run=true)`: en vez de snapshots, deshace en orden todos los
+  cambios del conector desde uno dado (los del log, máx. 50), como UN cambio que también se puede
+  deshacer. Lo que el teléfono editó después se saltea y se informa; nunca se pisa. No hace falta
+  retención: el log ya guarda cada `before`. Los cambios revertidos figuran `undone` en
+  `list_recent_changes` y `undo_change` los rechaza.
+- `get_training_summary(from, to)`: series de trabajo y volumen por músculo (`tg`) y semana
+  (lunes), máx. 26 semanas.
+- `list_workouts`: filtros `routineId`, `exercise` y `fields: "summary"`.
+  `get_routine_format(catalogue=false)`: solo las reglas (2,4 KB en vez de 11 KB).
+- Mancuernas: el dueño anota el peso de **una** mancuerna; las instrucciones lo dicen y el volumen
+  lo cuenta así.
+- Tests: 10 Vitest nuevos (675) y un test:db de punta a punta (54).
 
 **Limitaciones**
 - Solo Claude.
