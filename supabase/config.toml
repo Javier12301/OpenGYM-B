@@ -363,12 +363,18 @@ enabled = false
 
 # OAuth server configuration
 [auth.oauth_server]
-# Enable OAuth server functionality
-enabled = false
-# Path for OAuth consent flow UI
+# Fase 5: Supabase Auth is the OAuth 2.1 server MCP clients (Claude) sign in through. The consent
+# page lives at site_url + authorization_url_path (mcp-consent/, hosted on Netlify in production).
+enabled = true
 authorization_url_path = "/oauth/consent"
-# Allow dynamic client registration
-allow_dynamic_registration = false
+# MCP clients register themselves (RFC 7591) before their first sign-in.
+allow_dynamic_registration = true
+
+# The MCP endpoint answers unauthenticated discovery requests with a 401 + WWW-Authenticate that
+# points clients at the OAuth server, so the gateway must let them through; the function verifies
+# every token itself (supabase/functions/mcp/index.ts).
+[functions.mcp]
+verify_jwt = false
 
 [edge_runtime]
 enabled = true

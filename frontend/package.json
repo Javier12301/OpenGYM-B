@@ -15,7 +15,10 @@
     "android:test": "bash scripts/android-test.sh",
     "test:e2e": "playwright test",
     "test:visual": "playwright test e2e/visual.spec.js",
-    "test:db": "node --test \"../supabase/tests/*.test.mjs\""
+    "test:db": "node --import ../supabase/tests/vite-shim.mjs --test \"../supabase/tests/*.test.mjs\"",
+    "build:mcp": "vite build -c vite.mcp.config.js",
+    "build:consent": "vite build -c vite.consent.config.js",
+    "dev:consent": "vite -c vite.consent.config.js --mode supalocal"
   },
   "license": "AGPL-3.0-or-later",
   "dependencies": {
