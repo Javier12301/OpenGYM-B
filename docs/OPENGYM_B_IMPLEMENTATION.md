@@ -526,6 +526,7 @@ dueño mediante una flag.
   (`import.meta.glob`/`env` de Vite en Node). Ahora usa `supabase/tests/vite-shim.mjs`.
 
 **Producción (cada paso con OK del dueño):**
+- Verificado en solo lectura (2026-12-03): el `push_state` de producción es idéntico al de 005 (sin comentarios), así que 006 lo reemplaza sin perder lógica. Todavía no hay tablas del MCP.
 1. Respaldo de `user_state`.
 2. Verificar el Site URL y que `opengym://auth/callback` siga en la lista de redirects. Agregar la URL
    de Netlify (`https://<sitio>/**`) a la lista.
@@ -535,7 +536,7 @@ dueño mediante una flag.
    (≥32 caracteres, sin pasar por el chat): `INSERT INTO mcp_config VALUES ('write_secret', …)` y el
    mismo valor como secreto de la función, `MCP_WRITE_SECRET`.
 5. `supabase functions deploy mcp` (con `verify_jwt=false` desde `config.toml`).
-6. Deploy de `consent/dist` en Netlify.
+6. Deploy de `consent/dist` en Netlify. ✅ 2026-12-03 (con OK del dueño): `https://opengym-consent-5031e3.netlify.app`, redeploy con `cd frontend && npm run build:consent && npx netlify-cli deploy --dir consent/dist --prod --no-build`. Headers verificados (CSP `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `no-store`) y `/oauth/consent` sirve la página.
 7. claude.ai → Customize → Connectors → Add custom connector →
    `https://<ref>.supabase.co/functions/v1/mcp`.
 8. Prueba real: lectura, creación, edición y undo.

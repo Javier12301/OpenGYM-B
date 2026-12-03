@@ -95,3 +95,6 @@ _private-fixtures/
 frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/
+
+# Netlify CLI link for the consent site (frontend/consent)
+.netlify/
