@@ -11,7 +11,7 @@
 // Arrays of records and the field that identifies each record.
 export const COLLECTIONS = { workouts: 'id', routines: 'id', plans: 'id', customEx: 'id', bodyweight: 'd' }
 // Objects keyed by id.
-export const MAPS = ['exWeights', 'equipment']
+export const MAPS = ['exWeights', 'equipment', 'favEx', 'exAlias']
 // Device-only fields: never compared, merged or uploaded.
 // _sid identifies this device's copy of the data (see sync-engine.js); it never leaves the device.
 export const LOCAL_ONLY = ['active', '_ts', '_conflicts', '_sid']

@@ -14,6 +14,7 @@ import Icon from './components/Icon.jsx'
 import { Button, Slider, Switch, Segmented, SelectRow, Row, Check, NumberField, Stepper } from './components/ui.jsx'
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import { PLATE_SIZES, sizesFor, loadKindFor, barFor, loadFor, fmtPlate } from './lib/plates.js'
+import { isFav, toggleFav, aliasesOf, setAliases, usageOf, rankExercises } from './lib/catalog.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts } from './lib/muscles.js'
 import { parseImport, mergeImport } from './lib/import-csv.js'
@@ -348,8 +349,15 @@ function ExerciseDetail({ ex, close }) {
   const st = useStore(s => s.S)
   const last = lastEntryFor(st, ex.id)
   const best = bestWeightFor(st, ex.id)
+  const fav = isFav(st, ex.id)
+  const aliases = aliasesOf(st, ex.id)
   return <>
-    <h3 className="capitalize">{exName(ex)}</h3>
+    <div className="row between" style={{ alignItems: 'flex-start', gap: 8 }}>
+      <h3 className="capitalize" style={{ flex: 1 }}>{exName(ex)}</h3>
+      <button className={'iconbtn' + (fav ? ' on' : '')} data-testid="fav-toggle" aria-pressed={fav}
+        aria-label={fav ? t('Remove from favourites') : t('Add to favourites')}
+        onClick={() => update(s => { toggleFav(s, ex.id) })}><Icon name={fav ? 'starFill' : 'star'} /></button>
+    </div>
     <Media ex={ex} />
     <div className="row" style={{ gap: 6, flexWrap: 'wrap', margin: '10px 0' }}>
       <span className="tag acc">{t(ex.bp)}</span>
@@ -357,6 +365,10 @@ function ExerciseDetail({ ex, close }) {
       <span className="tag"><Icon name="dumbbell" />{t(ex.eq)}</span>
       {(ex.sm || []).slice(0, 3).map((s, i) => <span key={i} className="tag">{t(s)}</span>)}
     </div>
+    {/* Your own names for it — the gym's, a coach's — found by search like the real one. */}
+    <button className="aliasline" data-testid="alias-edit" onClick={() => aliasSheet(ex)}>
+      {aliases.length ? <>{t('Also:')} {aliases.join(', ')}</> : t('Add another name')}
+    </button>
     {ex.desc && <div className="exnote">{ex.desc}</div>}
     {best > 0 && <div className="small row" style={{ marginBottom: 6, gap: 5 }}><Icon name="trophy" style={{ fontSize: 14, color: 'var(--yellow)' }} />{t('Best:')} <b className="accent">{fmtNum(best)} {st.unit}</b>{last ? ` · ${t('last')} ${fmtDate(last.d)}: ${last.sets.map(s => setLabel(ex.id, s, last.target)).join(', ')}` : ''}</div>}
     <Button variant="primary" icon="plus" style={{ margin: '10px 0 4px' }} onClick={() => addToRoutineSheet(ex)}>{t('Add to my plan')}</Button>
@@ -368,6 +380,20 @@ function ExerciseDetail({ ex, close }) {
     {instrFor(ex).length > 0 &&<><h4 className="sec">{t('How to')}{!INSTR_LANGS.includes(getLang()) && <span className="dim" style={{ textTransform: 'none', letterSpacing: 0 }}> · {t('instructions in English')}</span>}</h4><ol className="steps-list">{instrFor(ex).map((s, i) => <li key={i}>{s}</li>)}</ol></>}
   </>
 }
+function AliasForm({ ex, close }) {
+  const st = useStore(s => s.S)
+  const [v, setV] = useState(() => aliasesOf(st, ex.id).join(', '))
+  const save = () => { update(s => { setAliases(s, ex.id, v) }); close() }
+  return <>
+    <h3>{t('Other names')}</h3>
+    <div className="muted small" style={{ marginBottom: 10 }}>{exName(ex)}</div>
+    <input className="input" data-testid="alias-input" placeholder={t('e.g. jalón, polea al pecho')} value={v}
+      onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') save() }} />
+    <div style={{ height: 12 }} />
+    <Button variant="primary" data-testid="alias-save" onClick={save}>{t('Save')}</Button>
+  </>
+}
+const aliasSheet = ex => ui().openSheet(close => <AliasForm ex={ex} close={close} />)
 export const exerciseDetailSheet = ex => ui().openSheet(close => <ExerciseDetail ex={ex} close={close} />)
 
 /* ============================ add to routine ============================ */
@@ -465,35 +491,27 @@ export function deleteCustomEx(ex, afterDelete) {
 }
 
 /* ============================ exercise picker ============================ */
-// Exercises already used in your routines or past workouts (for the "Chosen" filter + a marker).
-function usageMap(st) {
-  const u = {}
-  st.routines.forEach(r => r.ex.forEach(e => { u[e.id] = (u[e.id] || 0) + 1 }))
-  st.workouts.forEach(w => w.entries.forEach(e => { u[e.id] = (u[e.id] || 0) + 1 }))
-  return u
-}
 function ExercisePicker({ onPick, close }) {
   const st = useStore(s => s.S)
-  const usage = usageMap(st)
+  const usage = usageOf(st)
   const [q, setQ] = useState('')
-  const [bp, setBp] = useState('')          // '' = all, '★' = chosen, else a body part
+  const [bp, setBp] = useState('')          // '' = all, '★' = yours (favourites + used), else a body part
   const [eq, setEq] = useState('')          // '' = any equipment
   const [shown, setShown] = useState(50)
   const all = allExercises(st)
-  let base = all.filter(e =>
-    (bp === '★' ? usage[e.id] : (!bp || e.bp === bp)) && matchesExerciseQuery(e, q))
-  if (bp === '★') base = [...base].sort((a, b) => (usage[b.id] - usage[a.id]) || (a.n < b.n ? -1 : 1))
+  const yours = e => isFav(st, e.id) || usage[e.id]
+  const base = rankExercises(all.filter(e => (bp === '★' ? yours(e) : (!bp || e.bp === bp))), st, q, usage)
   const eqOpts = equipmentOf(base)
   // Drop the equipment filter if the search narrowed it away, so you never hit a dead end.
   const eqOn = eqOpts.includes(eq) ? eq : ''
   const f = eqOn ? base.filter(e => e.eq === eqOn) : base
-  const chosenCount = Object.keys(usage).length
+  const yoursCount = all.filter(yours).length
   return <>
     <h3>{t('Add exercise')}</h3>
     <div className="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
       <input className="input" data-testid="exercise-search" placeholder={t('Search {0} exercises…', all.length)} value={q} onChange={e => { setQ(e.target.value); setShown(50) }} /></div>
     <div className="chips" style={{ margin: eqOpts.length > 1 ? '10px 0 6px' : '10px 0' }}>
-      {chosenCount > 0 && <button className={'chip' + (bp === '★' ? ' on' : '')} onClick={() => { setBp('★'); setEq(''); setShown(50) }}><Icon name="starFill" style={{ fontSize: 12, display: 'inline-block', marginRight: 4, verticalAlign: '-1px' }} />{t('Chosen')} ({chosenCount})</button>}
+      {yoursCount > 0 && <button className={'chip' + (bp === '★' ? ' on' : '')} data-testid="chip-yours" onClick={() => { setBp('★'); setEq(''); setShown(50) }}><Icon name="starFill" style={{ fontSize: 12, display: 'inline-block', marginRight: 4, verticalAlign: '-1px' }} />{t('Yours')} ({yoursCount})</button>}
       <button className={'chip nocap' + (!bp ? ' on' : '')} onClick={() => { setBp(''); setEq(''); setShown(50) }}>{t('All')}</button>
       {BODYPARTS.map(b => <button key={b} className={'chip' + (bp === b ? ' on' : '')} onClick={() => { setBp(b); setEq(''); setShown(50) }}>{t(b)}</button>)}
     </div>
@@ -506,9 +524,9 @@ function ExercisePicker({ onPick, close }) {
         <div className="thumb thumb-x"><Icon name="pencil" /></div>
         <div className="grow"><div className="tt">{t('Create your own exercise')}</div><div className="ss">{t('name + body part, no animation')}</div></div><Icon name="plus" className="chev" />
       </div>}
-      {f.slice(0, shown).map(e => <div key={e.id} className="item" onClick={() => onPick(e)}>
+      {f.slice(0, shown).map(e => <div key={e.id} className="item" data-testid="picker-item" onClick={() => onPick(e)}>
         <Thumb ex={e} /><div className="grow"><div className="tt capitalize">{exName(e)}</div><div className="ss capitalize">{t(e.tg || e.bp)} · {t(e.eq)}</div></div>
-        {usage[e.id] && <span className="tag acc"><Icon name="starFill" /></span>}<Icon name="plus" className="chev" />
+        {yours(e) && <span className={'tag' + (isFav(st, e.id) ? ' acc' : '')}><Icon name={isFav(st, e.id) ? 'starFill' : 'history'} /></span>}<Icon name="plus" className="chev" />
       </div>)}
       {f.length === 0 && bp === '★' && <div className="empty">{t('Nothing chosen yet — add exercises and they’ll show up here.')}</div>}
     </div>

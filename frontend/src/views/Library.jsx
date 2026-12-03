@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useStore } from '../store/useStore.js'
 import { EXDB, BODYPARTS, allExercises, equipmentOf } from '../lib/exercises.js'
 import { bestWeightFor } from '../lib/history.js'
-import { matchesExerciseQuery } from '../lib/search.js'
+import { rankExercises } from '../lib/catalog.js'
 import { fmtNum } from '../lib/format.js'
 import { t, exName } from '../lib/i18n.js'
 import { Thumb } from '../components/Media.jsx'
@@ -16,7 +16,7 @@ export default function Library() {
   const [bp, setBp] = useState('')
   const [eq, setEq] = useState('')
   const [shown, setShown] = useState(40)
-  const base = allExercises(S).filter(e => (!bp || e.bp === bp) && matchesExerciseQuery(e, q))
+  const base = rankExercises(allExercises(S).filter(e => !bp || e.bp === bp), S, q)
   const eqOpts = equipmentOf(base)
   // Drop the equipment filter if the search narrowed it away, so you never hit a dead end.
   const eqOn = eqOpts.includes(eq) ? eq : ''
