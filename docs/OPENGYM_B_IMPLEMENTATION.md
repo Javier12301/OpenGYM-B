@@ -748,6 +748,10 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 - **2026-12-02 (sesión Fase 3):** Fase 3 terminada en `dev` (`ba35a8eaf`..`c407aa018`, ver sección
   Fase 3). Sin push, sin merge a `master` y sin APK al teléfono: pendiente del OK del dueño. Siguiente:
   que el dueño pruebe la Fase 3 en el emulador o con una APK debug, y después la Fase 4 (Catálogo).
+- **2026-12-03 20:45 (OK del dueño):** APK **1.5.2** (versionCode 9, firma debug `7c53…30e1`) instalada
+  en el teléfono desde `dev` (`43ab33c61`): trae el fix del deload repetido y los 4 nombres corregidos.
+  Datos intactos (76 entrenos, 8 rutinas, mismos ids). Respaldo en
+  `_private-fixtures/phone-backup-2026-12-03/`. Conector v2 desplegado en producción.
 - **2026-12-02 22:40:** pedido del dueño: en Empezar, un día de descanso, "Otras rutinas" mostraba
   todas las rutinas mezcladas. Ahora salen en carpetas por plan, con la del plan activo abierta
   (`67a51e643`). APK **1.5.1** (versionCode 8) instalada en el teléfono: 75 entrenos y 8 rutinas,
