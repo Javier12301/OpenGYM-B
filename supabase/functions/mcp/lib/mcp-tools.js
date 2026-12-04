@@ -28538,7 +28538,7 @@ function getRoutine(S, { id } = {}) {
 	const r = (S.routines || []).find((x) => x.id === id);
 	if (!r) throw new ToolError("unknown_routine", `No routine with id "${clip(id)}". Call list_routines for the ids.`);
 	const current = (r.ex || []).map((e) => {
-		const last = sessionsOf(S, e.id).filter((x) => !x.substitutedFor).pop();
+		const last = sessionsOf(S, e.id).filter((x) => x.sets.length).pop();
 		const p = nextPrescription(S, e, r);
 		return {
 			exercise: exName(e.id),

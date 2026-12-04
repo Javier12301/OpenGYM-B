@@ -262,7 +262,8 @@ export function getRoutine(S, { id } = {}) {
   // the history, and the app prescribes from it when a workout starts. Both, so neither is mistaken
   // for the other. Not part of the document update_routine takes back.
   const current = (r.ex || []).map(e => {
-    const last = sessionsOf(S, e.id).filter(x => !x.substitutedFor).pop()
+    // The last time this exercise was lifted, even as a stand-in for another: the weight is real.
+    const last = sessionsOf(S, e.id).filter(x => x.sets.length).pop()
     const p = nextPrescription(S, e, r)
     return {
       exercise: exName(e.id), templateWeight: e.weight ?? null,

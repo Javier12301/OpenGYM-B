@@ -214,7 +214,7 @@ function buildServer(ctx: Ctx) {
   }, () => read(ctx, S => T.listRoutines(S)))
 
   server.registerTool('get_routine', {
-    description: 'One routine in the opengym_routine format, with its version; edit it and send it back with update_routine. "current" shows, per exercise, the template weight (the planned starting weight) next to the last weight actually lifted and the app\'s next prescription: the app prescribes from history when a workout starts, so a template weight below what the user lifts is normal.',
+    description: 'One routine in the opengym_routine format, with its version; edit it and send it back with update_routine. "current" shows, per exercise, the template weight (the planned starting weight) next to the last weight actually lifted and the app\'s next prescription: the app prescribes from history when a workout starts, so a template weight below what the user lifts is normal. The version is a hash of the content: an undo back to the same content gives the same version again.',
     inputSchema: z.object({ id: z.string().min(1).max(64) }), annotations: ro
   }, args => read(ctx, S => T.getRoutine(S, args)))
 
@@ -285,7 +285,7 @@ function buildServer(ctx: Ctx) {
   }))
 
   server.registerTool('revert_changes', {
-    description: 'Take routines and plans back to how they were before a given change: every connector change from that change_id on is undone, newest first, as ONE new change (undoable itself). Anything the user edited outside the connector since is skipped and reported, never overwritten. dry_run (default true) only reports what would happen; show that to the user before running with dry_run=false. At most 50 changes.',
+    description: 'Take routines and plans back to how they were before a given change: every connector change from that change_id on is undone, newest first, as ONE new change (undoable itself). Anything the user edited outside the connector since is skipped and reported, never overwritten. dry_run (default true) only reports what would happen; show that to the user before running with dry_run=false. It covers every connector change since then, whichever client made it (Claude, ChatGPT…). At most 50 changes.',
     inputSchema: z.object({ since_change_id: z.string().uuid(), dry_run: z.boolean().default(true) }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   }, ({ since_change_id, dry_run }) => guard(async () => {

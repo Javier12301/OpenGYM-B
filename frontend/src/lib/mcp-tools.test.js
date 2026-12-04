@@ -563,3 +563,16 @@ describe('mcp-tools: connector v2 (patch, summary, revert, delete)', () => {
     expect(err(() => withState(active, s => deleteRoutine(s, { id: a, createdIds: [a] }))).code).toBe('in_use')
   })
 })
+
+describe('mcp-tools: second real test (2026-12-03)', () => {
+  it('get_routine "current": a session done as a substitute still counts as the last weight lifted', () => {
+    const S = demo()
+    const r = S.routines[0]
+    const id = r.ex[0].id
+    S.workouts.push({ id: 'w-sub', d: '2099-12-03', routineId: 'other', entries: [
+      { id, substituted: true, plannedId: '0001', sets: [{ w: 20, r: 10, done: true, setType: 'warmup' }, { w: 61, r: 8, done: true }] }] })
+    const cur = withState(S, s => getRoutine(s, { id: r.id })).current[0]
+    expect(cur.lastWorkingWeight).toBe(61)
+    expect(cur.lastDate).toBe('2099-12-03')
+  })
+})
