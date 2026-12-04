@@ -8,8 +8,8 @@ import { fmtNum, fmtDate, todayISO, exCount, DAYN } from '../lib/format.js'
 import { beep, vibrate } from '../lib/sound.js'
 import { t, exName } from '../lib/i18n.js'
 import Media from '../components/Media.jsx'
-import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, saveTopWeight, finishWorkout, workoutCompleteSheet, confirmSheet, setClassSheet, swapExerciseSheet, supersetSheet, platesSheet, missMoreSheet } from '../sheets.jsx'
-import { loadFor, fmtPlate } from '../lib/plates.js'
+import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, saveTopWeight, finishWorkout, workoutCompleteSheet, confirmSheet, setClassSheet, swapExerciseSheet, supersetSheet, platesSheet, missMoreSheet, timerSheet } from '../sheets.jsx'
+import { loadFor, applyLoad, fmtPlate } from '../lib/plates.js'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
 import { nextPrescription, applyPrescription } from '../lib/progression.js'
@@ -70,7 +70,7 @@ const setClassMark = s => {
   return c === 'warmup' ? 'W' : c === 'failed' ? '✗' : c === 'invalid' ? '!' : ''
 }
 
-function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemoveSet, onStartTimed }) {
+function ExerciseBlock({ entryIdx, compact, onToggle, onField, onLoad, onAddSet, onRemoveSet, onStartTimed }) {
   const S = useStore(s => s.S)
   const working = useUI(s => s.work)
   const entry = S.active.entries[entryIdx]
@@ -139,9 +139,11 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
   // that takes plates. Tapping it is where the bar and the gym's plates are set.
   const nextIdx = entry.sets.findIndex(s => !s.done)
   const nextLoad = mode === 'reps' && nextIdx >= 0 ? loadFor(S, entry.id, entry.sets[nextIdx].w) : null
-  const platesText = nextLoad && (nextLoad.plates.length
-    ? nextLoad.plates.map(fmtPlate).join(' + ') + (nextLoad.perSide ? ' ' + t('per side') : '')
-    : t('Bar only')) + (nextLoad && nextLoad.missing > 0 ? ` (−${fmtPlate(nextLoad.missing)})` : '')
+  const platesText = nextLoad && (nextLoad.kind === 'stack'
+    ? (nextLoad.count === 1 ? t('1 plate') : t('{0} plates', nextLoad.count))
+    : nextLoad.plates.length
+      ? nextLoad.plates.map(fmtPlate).join(' + ') + (nextLoad.perSide ? ' ' + t('per side') : '')
+      : t('Bar only')) + (nextLoad && nextLoad.missing > 0 ? ` (−${fmtPlate(nextLoad.missing)})` : '')
   // Drops live on their set as [{ w, r }]; every edit writes the whole list back through the
   // same onField the set's own cells use, so undo/persist/sync see one ordinary field change.
   const setDrops = (i, list) => onField(i, 'drops', list.length ? list : null)
@@ -248,7 +250,7 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
         {timed && <span className="ck-sp" />}
         <button className="iconbtn dropx" aria-label={t('Remove drop')} onClick={() => setDrops(i, dropsOf(s).filter((_, k) => k !== j))}><Icon name="xmark" /></button>
       </div>), i === lastDone && adviceLine, i === nextIdx && platesText && <button key={'pl' + i} className="platesline" data-testid="plates-line"
-        onClick={() => platesSheet(entry.id, s.w)}>{platesText}</button>])}
+        onClick={() => platesSheet(entry.id, s.w, w => onLoad(i, w))}><Icon name="disc" /><span>{platesText}</span><Icon name="chevronRight" /></button>])}
       {missing > 0 && <div className="setmiss" data-testid="sets-missing">
         <span>{missing === 1 ? t('1 working set missing') : t('{0} working sets missing', missing)}</span>
         <button className="link" onClick={onAddSet}>+ {t('Add set')}</button>
@@ -317,6 +319,8 @@ function ActiveWorkout() {
   const setField = (idx, i, field, v) => mutEntry(idx, e => {
     if (v == null) delete e.sets[i][field]; else e.sets[i][field] = v
   })
+  // A weight from the plates sheet: this set and the later ones still planned at the same weight.
+  const setLoad = (idx, i, w) => mutEntry(idx, e => { e.sets = applyLoad(e.sets, i, w) })
   const modeAt = idx => modeOf({ ...(A.entries[idx].target || {}), id: A.entries[idx].id })
   const addSet = idx => mutEntry(idx, e => {
     const l = e.sets[e.sets.length - 1]
@@ -402,7 +406,7 @@ function ActiveWorkout() {
   return <div className="narrow">
     <div className="hdr">
       <button className="iconbtn" aria-label={t('Discard')} onClick={() => confirmSheet({ title: t('Discard workout?'), message: t('The sets you logged in this session will be lost.'), confirmText: t('Discard'), danger: true, onConfirm: () => { stopWork(); stopRest(); update(s => { s.active = null }); nav('/home') } })}><Icon name="xmark" /></button>
-      <div style={{ textAlign: 'center' }}><div style={{ fontWeight: 600 }}>{A.name}</div><div className="sub"><Elapsed start={A.start} /> · {t('{0} sets', done + '/' + total)}</div></div>
+      <div style={{ textAlign: 'center' }}><div style={{ fontWeight: 600 }}>{A.name}</div><div className="sub"><button className="subtimer" data-testid="timer-open" aria-label={t('Timer')} onClick={timerSheet}><Icon name="timer" /><Elapsed start={A.start} /></button> · {t('{0} sets', done + '/' + total)}</div></div>
       <button className={'iconbtn' + (allDone ? ' primary' : '')} style={allDone ? null : { color: 'var(--acc)' }} aria-label={t('Finish')} onClick={finishWorkout}><Icon name="check" /></button>
     </div>
 
@@ -415,11 +419,11 @@ function ActiveWorkout() {
           {unit.map((idx, k) => <div key={idx} className="ss-ex">
             {k > 0 && <div className="ss-amp">+</div>}
             <ExerciseBlock entryIdx={idx} compact
-              onToggle={i => toggle(idx, i)} onField={(i, f, v) => setField(idx, i, f, v)} onAddSet={() => addSet(idx)} onRemoveSet={() => removeSet(idx)} onStartTimed={i => startTimed(idx, i)} />
+              onToggle={i => toggle(idx, i)} onField={(i, f, v) => setField(idx, i, f, v)} onLoad={(i, w) => setLoad(idx, i, w)} onAddSet={() => addSet(idx)} onRemoveSet={() => removeSet(idx)} onStartTimed={i => startTimed(idx, i)} />
           </div>)}
         </div>
       ) : (
-        <ExerciseBlock entryIdx={cur} onToggle={i => toggle(cur, i)} onField={(i, f, v) => setField(cur, i, f, v)} onAddSet={() => addSet(cur)} onRemoveSet={() => removeSet(cur)} onStartTimed={i => startTimed(cur, i)} />
+        <ExerciseBlock entryIdx={cur} onToggle={i => toggle(cur, i)} onField={(i, f, v) => setField(cur, i, f, v)} onLoad={(i, w) => setLoad(cur, i, w)} onAddSet={() => addSet(cur)} onRemoveSet={() => removeSet(cur)} onStartTimed={i => startTimed(cur, i)} />
       )}
     </> : <div className="empty"><div className="ico"><Icon name="shuffle" /></div>{t('Freestyle workout — add your first exercise.')}</div>}
 

@@ -748,6 +748,21 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 - **2026-12-02 (sesión Fase 3):** Fase 3 terminada en `dev` (`ba35a8eaf`..`c407aa018`, ver sección
   Fase 3). Sin push, sin merge a `master` y sin APK al teléfono: pendiente del OK del dueño. Siguiente:
   que el dueño pruebe la Fase 3 en el emulador o con una APK debug, y después la Fase 4 (Catálogo).
+- **2026-12-03 (pedido del dueño): discos al tocar, placas de polea y temporizador libre.**
+  - Hoja de discos: abre con los discos del peso actual; cada toque en un tamaño suma un par (por
+    lado) y tocar un disco lo saca; "Usar X kg" escribe el total en esa serie y en las siguientes
+    sin hacer que tenían el mismo peso (`applyLoad`). El tipo de carga, la barra y los discos del
+    gym quedan abajo (los discos, plegados).
+  - Tipos: Barra, Sin barra (antes "Un lado"), **Placas** (nuevo: `count × step`, `step` por
+    ejercicio, 5 kg / 10 lb por defecto; las poleas arrancan en Placas) y No.
+  - La línea bajo la serie es ahora una pastilla con ícono de disco y flecha (`◎ 25 por lado ›`,
+    `◎ 7 placas ›`): se nota tocable sin texto nuevo.
+  - Temporizador libre: el reloj de la cabecera abre 1/2/3/5/10/15 min; usa el temporizador del
+    descanso (notificación, ±15 s, Saltar) y no toca series. Completar una serie lo reemplaza por
+    el descanso normal. No pausa la duración del entreno.
+  - La pastilla sugiere la combinación con menos discos, no la que se tocó (25+10 en vez de
+    20+10+5): solo se guarda el peso.
+  - Verificado en el emulador (OFFLINE) con capturas; tests: 679 Vitest, 90 Playwright.
 - **2026-12-03 20:45 (OK del dueño):** APK **1.5.2** (versionCode 9, firma debug `7c53…30e1`) instalada
   en el teléfono desde `dev` (`43ab33c61`): trae el fix del deload repetido y los 4 nombres corregidos.
   Datos intactos (76 entrenos, 8 rutinas, mismos ids). Respaldo en

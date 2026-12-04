@@ -543,12 +543,21 @@ h4.sec{
 .aliasline{display:block;background:none;border:0;padding:2px 0 8px;text-align:left;
   color:var(--label-2);font:inherit;font-size:14px}
 .iconbtn.on{color:var(--yellow)}
-.platesline{display:block;width:100%;text-align:left;background:none;border:0;padding:0 0 6px 32px;
-  margin-top:-2px;color:var(--label-2);font:inherit;font-size:13px;font-variant-numeric:tabular-nums}
+/* A quiet pill, like the exercise's tags: it reads as something to tap without adding a word. */
+.platesline{display:inline-flex;align-self:flex-start;width:fit-content;align-items:center;gap:5px;margin:-2px 0 8px 32px;padding:3px 8px 3px 7px;
+  background:none;border:var(--hair) solid var(--sep);border-radius:999px;color:var(--label-2);
+  font:inherit;font-size:13px;font-variant-numeric:tabular-nums}
+.platesline svg{width:14px;height:14px;flex:none}
+.platesline svg:last-child{width:12px;height:12px;opacity:.6}
+.platestotal{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin:10px 0 8px;font-size:15px}
+.platestotal b{font-size:30px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.platestotal .small{flex-basis:100%}
+.subtimer{display:inline-flex;align-items:center;gap:3px;height:1em;vertical-align:baseline;background:none;border:0;padding:0;color:inherit;font:inherit}
+.subtimer svg{width:13px;height:13px}
 .platesviz{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:68px;margin-bottom:14px}
 .platesviz .plate{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:var(--h);
-  padding:0 5px;border-radius:6px;background:var(--surface-2);border:var(--hair) solid var(--sep);
-  font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+  padding:0 5px;border-radius:6px;background:var(--surface-2);border:var(--hair) solid var(--sep);color:inherit;
+  font:inherit;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .platesviz .small{margin-left:6px}
 .setmiss{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;
   padding:8px 12px;border-radius:var(--r-sm, 10px);background:var(--surface-2);color:var(--orange);font-size:14px}

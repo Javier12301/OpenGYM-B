@@ -30,8 +30,12 @@ const BAR_BY_EQ = {
 }
 /** Equipment loaded as one stack (a dip belt, a sled): everything is plates, nothing is split. */
 const SINGLE_EQ = new Set(['weighted', 'sled machine'])
+/** Equipment that is a pinned weight stack (a cable column): the load is a number of plates. */
+const STACK_EQ = new Set(['cable'])
+/** One plate of a stack when the user never said: the most common step. */
+const STACK_STEP = { kg: 5, lb: 10 }
 
-export const KINDS = ['bar', 'single', 'none']
+export const KINDS = ['bar', 'single', 'stack', 'none']
 
 const unitOf = S => (S && S.unit === 'lb' ? 'lb' : 'kg')
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0)
@@ -51,7 +55,36 @@ export function loadKindFor(S, exId) {
   const eq = EXIDX[exId] && EXIDX[exId].eq
   if (BAR_BY_EQ[eq]) return 'bar'
   if (SINGLE_EQ.has(eq)) return 'single'
+  if (STACK_EQ.has(eq)) return 'stack'
   return 'none'
+}
+
+/** One plate of this exercise's weight stack: its own, else the gym's, else the common step. */
+export function stackStepFor(S, exId) {
+  const own = S && S.equipment && S.equipment[exId]
+  if (own && num(own.step) > 0) return num(own.step)
+  const def = S && S.plates && S.plates.stack
+  return num(def) > 0 ? num(def) : STACK_STEP[unitOf(S)]
+}
+
+/**
+ * The weight that `plates` make on this exercise: per side plus the bar for a bar, the plates
+ * alone for one stack, and for a weight stack `plates` is the number of plates pinned.
+ */
+export function totalFor(S, exId, plates) {
+  const kind = loadKindFor(S, exId)
+  if (kind === 'stack') return round2(Math.max(0, Math.round(num(plates))) * stackStepFor(S, exId))
+  const sum = (Array.isArray(plates) ? plates : []).reduce((a, w) => a + num(w), 0)
+  return round2(kind === 'bar' ? barFor(S, exId) + 2 * sum : sum)
+}
+
+/**
+ * A new weight for set `i`: that set, and every later set not done yet that still had its
+ * old weight (they were planned together). Sets already done keep what was lifted. Pure.
+ */
+export function applyLoad(sets, i, w) {
+  const old = sets[i] && sets[i].w
+  return sets.map((s, k) => (k === i || (k > i && !s.done && s.w === old) ? { ...s, w } : s))
 }
 
 /** Bar weight for this exercise: its own, else the equipment's, else the profile's default bar. */
@@ -130,6 +163,11 @@ export function loadFor(S, exId, w) {
   const kind = loadKindFor(S, exId)
   const weight = num(w)
   if (kind === 'none' || weight <= 0) return null
+  if (kind === 'stack') {
+    const step = stackStepFor(S, exId)
+    const count = Math.floor(round2(weight / step) + 1e-9)
+    return { kind, count, step, plates: [], missing: round2(weight - count * step), perSide: false }
+  }
   const inv = sizesFor(S).map(s => ({ w: s, n: PLENTY }))
   if (kind === 'single') {
     const r = plateStack(weight, inv)

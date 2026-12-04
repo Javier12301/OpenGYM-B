@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest'
-import { plateStack, sizesFor, loadKindFor, barFor, loadFor, fmtPlate, STANDARD } from './plates.js'
+import { plateStack, sizesFor, loadKindFor, barFor, loadFor, fmtPlate, STANDARD, totalFor, stackStepFor, applyLoad } from './plates.js'
 import { EXDB } from './exercises-data.js'
 
 const idOf = eq => EXDB.find(e => e.eq === eq).id
+const CABLE = EXDB.find(e => e.eq === 'cable').id
 const BB = idOf('barbell'), EZ = idOf('ez barbell'), DB = idOf('dumbbell'), BELT = idOf('weighted'), SMITH = idOf('smith machine')
 const inv = sizes => sizes.map(w => ({ w, n: 20 }))
 
@@ -79,5 +80,40 @@ describe('loadFor', () => {
   })
   test('fmtPlate keeps two decimals (1.25 is not 1.3)', () => {
     expect(fmtPlate(1.25)).toMatch(/1[.,]25/)
+  })
+})
+
+describe('loading by tapping plates (Fase 3a bis)', () => {
+  const S = { unit: 'kg', plates: { kg: STANDARD.kg } }
+
+  test('a bar: plates are per side, the total adds both sides and the bar', () => {
+    const T = { ...S, equipment: { [BB]: { kind: 'bar', bar: 10 } } }
+    expect(totalFor(T, BB, [10, 10, 5])).toBe(60)
+    expect(totalFor(T, BB, [])).toBe(10)
+  })
+
+  test('no bar: the plates are the load', () => {
+    expect(totalFor(S, BELT, [20, 5])).toBe(25)
+  })
+
+  test('a weight stack: count times the plate, and the plates line says how many', () => {
+    expect(loadKindFor(S, CABLE)).toBe('stack')
+    expect(stackStepFor(S, CABLE)).toBe(5)
+    expect(totalFor(S, CABLE, 7)).toBe(35)
+    expect(loadFor(S, CABLE, 35)).toEqual({ kind: 'stack', count: 7, step: 5, plates: [], missing: 0, perSide: false })
+    // Between two plates: the stack below and what is missing, as for a bar.
+    expect(loadFor(S, CABLE, 37.5)).toMatchObject({ count: 7, missing: 2.5 })
+    const own = { ...S, equipment: { [CABLE]: { kind: 'stack', step: 7 } } }
+    expect(loadFor(own, CABLE, 49)).toMatchObject({ count: 7, step: 7, missing: 0 })
+    expect(totalFor({ ...S, unit: 'lb', plates: {} }, CABLE, 3)).toBe(30)
+  })
+
+  test('applyLoad sets this set and the next undone ones that had the same weight', () => {
+    const sets = [{ w: 50, done: true }, { w: 60, done: false }, { w: 60, done: false }, { w: 65, done: false }, { w: 60, done: true }]
+    const out = applyLoad(sets, 1, 70)
+    expect(out.map(s => s.w)).toEqual([50, 70, 70, 65, 60])
+    expect(sets[1].w).toBe(60)   // pure
+    // A set already done is only changed when it is the one tapped.
+    expect(applyLoad(sets, 0, 55).map(s => s.w)).toEqual([55, 60, 60, 65, 60])
   })
 })

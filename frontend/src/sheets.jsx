@@ -13,7 +13,7 @@ import Media, { Thumb } from './components/Media.jsx'
 import Icon from './components/Icon.jsx'
 import { Button, Slider, Switch, Segmented, SelectRow, Row, Check, NumberField, Stepper } from './components/ui.jsx'
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
-import { PLATE_SIZES, sizesFor, loadKindFor, barFor, loadFor, fmtPlate } from './lib/plates.js'
+import { PLATE_SIZES, sizesFor, loadKindFor, barFor, loadFor, fmtPlate, totalFor, stackStepFor } from './lib/plates.js'
 import { isFav, toggleFav, aliasesOf, setAliases, usageOf, rankExercises, GEAR, hasGearProfile, gearOK, toggleGear, suggestAlternatives } from './lib/catalog.js'
 import { duplicateOf, duplicates, mergeExercise, undoMerge, sameName } from './lib/exercise-merge.js'
 import BodyMap from './components/BodyMap.jsx'
@@ -1675,15 +1675,22 @@ function SetClass({ set, onPick, onDrop, close }) {
     <div className="small muted" style={{ marginTop: 10 }}>{t('Warm-up and invalid sets do not count for volume, records or progression.')}</div>
   </>
 }
-// Plates for the weight in front of you, and how this exercise is loaded. The gym's sizes are
-// one list for every exercise; the kind and the bar belong to this exercise only.
-function Plates({ exId, w }) {
+// Plates for the weight in front of you, two ways: the plates for that weight are already on
+// the bar, and tapping a plate size adds a pair (one per side) — or, on a weight stack, the
+// count goes up and down — until "Use" writes the total into the set. How this exercise is
+// loaded (bar, no bar, stack) and the gym's sizes are set once, at the bottom.
+function Plates({ exId, w, onUse, close }) {
   const S = useStore(s => s.S)
   const unit = S.unit === 'lb' ? 'lb' : 'kg'
   const kind = loadKindFor(S, exId)
   const bar = barFor(S, exId)
-  const load = loadFor(S, exId, w)
+  const step = stackStepFor(S, exId)
   const have = sizesFor(S)
+  const [picked, setPicked] = useState(() => { const l = loadFor(S, exId, w); return l && l.plates ? l.plates : [] })
+  const [count, setCount] = useState(() => { const l = loadFor(S, exId, w); return l && l.kind === 'stack' ? l.count : 0 })
+  const [gym, setGym] = useState(false)
+  const total = kind === 'stack' ? totalFor(S, exId, count) : totalFor(S, exId, picked)
+  const list = [...picked].sort((a, b) => b - a)
   const setEq = patch => update(s => {
     s.equipment = s.equipment || {}
     s.equipment[exId] = { kind: loadKindFor(s, exId), ...(s.equipment[exId] || {}), ...patch }
@@ -1692,28 +1699,72 @@ function Plates({ exId, w }) {
     const cur = sizesFor(s)
     s.plates = { ...(s.plates || {}), [unit]: cur.includes(size) ? cur.filter(x => x !== size) : [...cur, size].sort((a, b) => b - a) }
   })
+  // Functional updates: quick taps land before a re-render, and none may be lost.
+  const drop = i => setPicked(p => [...p].sort((a, b) => b - a).filter((_, k) => k !== i))
+  const how = kind === 'stack' ? `${count} × ${fmtPlate(step)}`
+    : kind === 'bar' ? (list.length ? list.map(fmtPlate).join(' + ') + ' ' + t('per side') + ' · ' : '') + t('bar {0}', fmtPlate(bar))
+      : list.map(fmtPlate).join(' + ')
   return <>
-    <h3>{t('Plates')}</h3>
-    <div className="small muted" style={{ marginBottom: 12 }}>{exName(exOr(exId))} · {fmtPlate(w)} {S.unit}</div>
-    {load && <div className="platesviz" data-testid="plates-stack">
-      {load.plates.length ? load.plates.map((p, i) => <span key={i} className="plate" style={{ '--h': Math.max(28, Math.min(64, 18 + p * 1.8)) + 'px' }}>{fmtPlate(p)}</span>)
-        : <span className="small muted">{t('Bar only')}</span>}
-      {load.perSide && load.plates.length > 0 && <span className="small muted">{t('per side')}</span>}
-      {load.missing > 0 && <span className="small" style={{ color: 'var(--orange)' }}>−{fmtPlate(load.missing)} {S.unit}</span>}
-    </div>}
-    <Segmented options={[{ value: 'bar', label: t('Bar') }, { value: 'single', label: t('One stack') }, { value: 'none', label: t('Off') }]}
+    <h3>{kind === 'stack' ? t('Stack') : t('Plates')}</h3>
+    <div className="small muted">{exName(exOr(exId))}</div>
+    {kind !== 'none' && <>
+      <div className="platestotal" data-testid="plates-total"><b>{fmtPlate(total)}</b> {S.unit}<span className="small muted">{how}</span></div>
+      {kind === 'stack'
+        ? <Stepper value={count} step={1} decimal={false} unit={count === 1 ? t('plate') : t('plates')} onChange={v => setCount(Math.max(0, Math.round(v)))} data-testid="stack-count" />
+        : <>
+          <div className="platesviz" data-testid="plates-stack">
+            {list.length ? list.map((p, i) => <button key={i} className="plate" aria-label={t('Remove {0}', fmtPlate(p))} onClick={() => drop(i)}
+              style={{ '--h': Math.max(28, Math.min(64, 18 + p * 1.8)) + 'px' }}>{fmtPlate(p)}</button>)
+              : <span className="small muted">{kind === 'bar' ? t('Bar only') : t('No plates')}</span>}
+          </div>
+          <div className="small muted" style={{ marginBottom: 6 }}>{kind === 'bar' ? t('Tap to add, per side') : t('Tap to add')}</div>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} data-testid="plates-add">
+            {have.map(size => <button key={size} className="chip nocap" onClick={() => setPicked(p => [...p, size])}>{fmtPlate(size)}</button>)}
+          </div>
+        </>}
+      <div className="row" style={{ marginTop: 14, alignItems: 'center' }}>
+        {(kind === 'stack' ? count > 0 : list.length > 0) && <button className="link" onClick={() => (kind === 'stack' ? setCount(0) : setPicked([]))}>{t('Clear')}</button>}
+        <div style={{ flex: 1 }} />
+        {onUse && <Button variant="primary" data-testid="plates-use" disabled={total === w}
+          onClick={() => { onUse(total); close() }}>{t('Use {0}', fmtPlate(total) + ' ' + S.unit)}</Button>}
+      </div>
+    </>}
+    <h4 className="sec">{t('Loading')}</h4>
+    <Segmented options={[{ value: 'bar', label: t('Bar') }, { value: 'single', label: t('One stack') }, { value: 'stack', label: t('Stack') }, { value: 'none', label: t('Off') }]}
       value={kind} onChange={v => setEq({ kind: v })} />
     {kind === 'bar' && <div style={{ marginTop: 12 }}>
       <Stepper label={t('Bar ({0})', S.unit)} value={bar} step={unit === 'lb' ? 5 : 2.5} onChange={v => setEq({ bar: v })} />
     </div>}
-    <h4 className="sec">{t('Plates in your gym')}</h4>
-    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-      {PLATE_SIZES[unit].map(size => <button key={size} className={'chip nocap' + (have.includes(size) ? ' on' : '')}
-        aria-pressed={have.includes(size)} onClick={() => toggle(size)}>{fmtPlate(size)}</button>)}
-    </div>
+    {kind === 'stack' && <div style={{ marginTop: 12 }}>
+      <Stepper label={t('Plate ({0})', S.unit)} value={step} step={unit === 'lb' ? 2.5 : 0.5} onChange={v => v > 0 && setEq({ step: v })} />
+    </div>}
+    {kind !== 'stack' && kind !== 'none' && <>
+      <button className="lrow tap" style={{ marginTop: 8 }} aria-expanded={gym} onClick={() => setGym(!gym)}>
+        <span className="lrow-m"><span className="lrow-t">{t('Plates in your gym')}</span></span>
+        <Icon name={gym ? 'chevronDown' : 'chevronRight'} />
+      </button>
+      {gym && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} data-testid="plates-gym">
+        {PLATE_SIZES[unit].map(size => <button key={size} className={'chip nocap' + (have.includes(size) ? ' on' : '')}
+          aria-pressed={have.includes(size)} onClick={() => toggle(size)}>{fmtPlate(size)}</button>)}
+      </div>}
+    </>}
   </>
 }
-export const platesSheet = (exId, w) => ui().openSheet(() => <Plates exId={exId} w={w} />)
+// A countdown for anything — a longer break, a phone call — that touches no set or exercise.
+// It is the rest timer, so it keeps going (and rings) with the app in the background.
+function TimerPick({ close }) {
+  const running = useUI(s => s.timer)
+  const go = min => { ui().startRest(min * 60, t('Timer'), '', t('Time is up')); close() }
+  return <>
+    <h3>{t('Timer')}</h3>
+    <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+      {[1, 2, 3, 5, 10, 15].map(m => <button key={m} className="chip nocap" data-testid={'timer-' + m} onClick={() => go(m)}>{t('{0} min', m)}</button>)}
+    </div>
+    {running && <button className="link" style={{ marginTop: 12 }} onClick={() => { ui().stopRest(); close() }}>{t('Stop timer')}</button>}
+  </>
+}
+export const timerSheet = () => ui().openSheet(close => <TimerPick close={close} />)
+export const platesSheet = (exId, w, onUse) => ui().openSheet(close => <Plates exId={exId} w={w} onUse={onUse} close={close} />)
 // The two less common answers to a short set, one tap each. Shown only when they apply.
 export const missMoreSheet = (onDrop, onEnd) => ui().openSheet(close => <>
   <div className="sect-b">

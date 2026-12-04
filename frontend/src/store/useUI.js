@@ -66,11 +66,11 @@ export const useUI = create((set, get) => ({
 
   // `label` and `nextLabel` are what the Android notification shows — the exercise you just
   // finished and the one coming up. Both optional: without them it still reads "Rest".
-  startRest(sec, label, nextLabel) {
+  startRest(sec, label, nextLabel, doneMsg) {
     get().stopRest()
     const endsAt = Date.now() + sec * 1000
     const title = label || t('Rest')
-    set({ timer: { left: sec, total: sec, endsAt, label: title, nextLabel: nextLabel || '' } })
+    set({ timer: { left: sec, total: sec, endsAt, label: title, nextLabel: nextLabel || '', doneMsg: doneMsg || '' } })
     showRestTimer(endsAt, title, nextLabel, useStore.getState().S.sound)
     timerTick = () => {
       const tm = get().timer
@@ -80,7 +80,7 @@ export const useUI = create((set, get) => ({
       const snd = useStore.getState().S.sound
       if (left <= 0) {
         beep(snd, 880, 0.15); beep(snd, 880, 0.15, 0.25); beep(snd, 1320, 0.4, 0.5)
-        vibrate([200, 100, 200]); get().toast(t('Rest over — next set!')); get().stopRest(); return
+        vibrate([200, 100, 200]); get().toast(tm.doneMsg || t('Rest over — next set!')); get().stopRest(); return
       }
       if (left <= 3) beep(snd, 660, 0.1)
       set({ timer: { ...tm, left } })
