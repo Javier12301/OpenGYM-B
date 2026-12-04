@@ -711,6 +711,13 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 4. Checkpoint de la Entrega 1.
 
 ## Handoff
+- **2026-12-03 (cierre del día):** Fases 0–5 hechas, en producción y en el teléfono (APK 1.5.3).
+  `dev` = `master` = `995e60b79`, subidas a origin. El conector funciona con Claude y con
+  ChatGPT Plus (uno por vez). Siguiente, a elegir por el dueño: Fase 6 (Live Coach: el MCP lee y
+  ajusta el entreno en curso) o Fase 7 (release: firma propia; hoy el teléfono usa firma debug y
+  cambiarla obliga a reinstalar, así que va con export/import). Pendientes chicos: UI para ver
+  copias "(conflicto)", ofrecer el respaldo de signout al volver a entrar, y la sugerencia de
+  reps de "crunch floor" (21 con rango 12–15) que el dueño revisará.
 - **2026-12-02 (sesión Fase 5):** el MCP para Claude está hecho y verificado en local (ver la
   sección Fase 5).
   - Commits `1ba387dc0` y el de los arreglos de la review de Codex, en `dev`, sin push. Producción
