@@ -748,6 +748,9 @@ v2 en lógica v1); datos → restaurar dump o importar backup local; Git → rev
 - **2026-12-02 (sesión Fase 3):** Fase 3 terminada en `dev` (`ba35a8eaf`..`c407aa018`, ver sección
   Fase 3). Sin push, sin merge a `master` y sin APK al teléfono: pendiente del OK del dueño. Siguiente:
   que el dueño pruebe la Fase 3 en el emulador o con una APK debug, y después la Fase 4 (Catálogo).
+- **2026-12-03 (OK del dueño):** APK **1.5.3** (versionCode 10, misma firma) instalada en el teléfono
+  con discos al tocar, placas y temporizador; datos intactos (76 entrenos, 8 rutinas). Respaldo
+  `_private-fixtures/phone-backup-2026-12-03/before-1.5.3.json`.
 - **2026-12-03 (pedido del dueño): discos al tocar, placas de polea y temporizador libre.**
   - Hoja de discos: abre con los discos del peso actual; cada toque en un tamaño suma un par (por
     lado) y tocar un disco lo saca; "Usar X kg" escribe el total en esa serie y en las siguientes
